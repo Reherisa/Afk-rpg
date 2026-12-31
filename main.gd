@@ -3,44 +3,138 @@ extends Node2D
 const INK := Color("4a3326")
 
 const VILLAGE_PORTAL := Vector2(-80, 180)
-const FIELD_PORTAL := Vector2(720, 180)
+const FIELD_PORTAL := Vector2(510, 180)
 
 var in_field := false
 var player: Node2D
 var hud: CanvasLayer
-var slime: Node2D
+
+var slimes := []
+var data = preload("res://data.gd").new()
+var auto_on := false # auto is running (starts with one hit)
+var anchor := Vector2.ZERO
+var potion_wait := 0.0
 
 func _ready() -> void:
+	data.load_game()
 	hud = preload("res://hud.gd").new()
+	hud.data = data
 	add_child(hud)
-	slime = preload("res://monster.gd").new()
-	slime.position = Vector2(250, 180)
-	slime.hide()
-	add_child(slime)
 	player = preload("res://player.gd").new()
 	player.stick = hud.stick
 	player.position = Vector2(320, 180)
 	player.bounds = Rect2(-100, -55, 840, 470)
+	for offset in [Vector2(0, 0), Vector2(-70, -60), Vector2(-80, 60), Vector2(10, -85), Vector2(0, 85)]:
+		var slime := preload("res://monster.gd").new()
+		slime.home = Vector2(230, 180) + offset
+		slime.position = slime.home
+		slime.prey = player
+		slime.aggressive = slimes.is_empty()
+		slime.bite.connect(_bitten)
+		slime.hide()
+		add_child(slime)
+		slimes.append(slime)
 	add_child(player)
 	hud.atk.pressed.connect(_attack)
+	hud.p1.pressed.connect(_drink)
+	hud.refresh()
+
+func _float(at: Vector2, text: String, color: Color) -> void:
+	var l := Label.new()
+	l.text = text
+	l.z_index = 10
+	l.position = at + Vector2(-14, -48)
+	l.add_theme_color_override("font_color", color)
+	l.add_theme_font_size_override("font_size", 13)
+	add_child(l)
+	var t := l.create_tween()
+	t.tween_property(l, "position:y", l.position.y - 28, 0.7)
+	t.tween_callback(l.queue_free)
 
 func _attack() -> void:
-	if player.attack(slime):
-		hud.log_box.text = "Slime HP %d/%d" % [slime.hp, slime.MAX_HP] if slime.hp > 0 else "Slime defeated!"
+	var slime = player.attack(slimes)
+	if slime == null:
+		return
+	if hud.auto_enabled and not auto_on:
+		auto_on = true
+		anchor = player.position
+	var damage: int = data.damage()
+	slime.hit(damage)
+	_float(slime.position, str(damage), Color.WHITE)
+	var gain := 1
+	if slime.hp == 0:
+		gain += 5
+		if data.add_item("Slime Gel", "material"):
+			hud.log_box.text = "Got Slime Gel"
+		else:
+			hud.log_box.text = "Bag is full"
+	_float(player.position, "+%d EXP" % gain, Color("ffe27a"))
+	if data.gain_exp(gain):
+		hud.log_box.text = "Level up! Now level %d" % data.level
+	if gain > 1:
+		data.save()
+	hud.refresh()
 
-func _process(_delta: float) -> void:
+func _bitten() -> void:
+	var damage: int = data.damage_taken(10)
+	data.hp -= damage
+	_float(player.position, "-%d" % damage, Color("ff6b63"))
+	if data.hp <= 0:
+		data.hp = data.max_hp()
+		if in_field:
+			_travel()
+		hud.log_box.text = "You fell. Back in the village"
+	hud.refresh()
+
+func _drink() -> void:
+	if potion_wait > 0 or data.hp >= data.max_hp():
+		return
+	potion_wait = 3.0
+	data.hp = mini(data.hp + 30, data.max_hp())
+	_float(player.position, "+30 HP", Color("7dff8a"))
+	hud.refresh()
+
+func _auto() -> void:
+	if not hud.auto_enabled:
+		auto_on = false
+	if auto_on and data.hp * 100 < data.potion_at * data.max_hp():
+		_drink()
+	var best = null
+	if auto_on and in_field and hud.stick.dir == Vector2.ZERO:
+		for s in slimes:
+			if s.alive() and s.position.distance_to(anchor) < 400:
+				if best == null or player.position.distance_to(s.position) < player.position.distance_to(best.position):
+					best = s
+	var walking: bool = best != null and player.position.distance_to(best.position) > 50
+	if walking:
+		player.target = best.position
+	elif player.auto_moving:
+		player.target = Vector2.INF
+	player.auto_moving = walking
+	if best != null and not walking:
+		_attack()
+
+func _process(delta: float) -> void:
+	potion_wait -= delta
+	_auto()
 	var portal := FIELD_PORTAL if in_field else VILLAGE_PORTAL
 	if player.position.distance_to(portal) < 24:
 		_travel()
 
 func _travel() -> void:
 	in_field = not in_field
-	slime.active = in_field
+	auto_on = false
+	for s in slimes:
+		s.active = in_field
+		s.visible = s.alive()
+		s.position = s.home
 	# Arrive a little away from the return portal so you do not bounce back.
-	player.position = Vector2(660 if in_field else -20, 180)
+	player.position = Vector2(440 if in_field else -20, 180)
 	player.target = Vector2.INF
+	player.auto_moving = false
 	hud.place.text = "Slime Field" if in_field else "Fox Village"
 	hud.log_box.text = "Entered " + hud.place.text
+	data.save()
 	queue_redraw()
 
 func _draw() -> void:
@@ -55,7 +149,7 @@ func _draw() -> void:
 
 func _draw_field() -> void:
 	draw_rect(Rect2(-600, -300, 1840, 960), Color("6f9e55"))
-	draw_rect(Rect2(250, 160, 990, 40), Color("b89a68"))
+	draw_rect(Rect2(230, 160, 1010, 40), Color("b89a68"))
 	draw_circle(Vector2(250, 180), 90, Color("b89a68"))
 	for t in [Vector2(-40,0), Vector2(60,60), Vector2(130,-20), Vector2(40,320), Vector2(180,380), Vector2(420,40), Vector2(520,320), Vector2(600,60), Vector2(380,330), Vector2(-60,230)]:
 		draw_circle(t, 26, Color("3d6b3a"))

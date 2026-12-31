@@ -11,18 +11,22 @@ var slash := 0.0
 const SLASH_TIME := 0.25
 const REACH := 70.0
 
-# Returns true if the slash hit the monster.
-func attack(monster: Node2D) -> bool:
-	if slash > 0:
-		return false
-	slash = SLASH_TIME
-	if not monster.alive() or position.distance_to(monster.position) > REACH:
-		return false
-	facing = 1.0 if monster.position.x >= position.x else -1.0
-	monster.hit(1)
-	return true
+var auto_moving := false
 
-# Tap-to-move, used while the joystick is switched off.
+# Slashes, and returns the nearest monster in reach or null.
+func attack(monsters: Array):
+	if slash > 0:
+		return null
+	slash = SLASH_TIME
+	var best = null
+	for m in monsters:
+		if m.alive() and position.distance_to(m.position) <= REACH:
+			if best == null or position.distance_to(m.position) < position.distance_to(best.position):
+				best = m
+	if best != null:
+		facing = 1.0 if best.position.x >= position.x else -1.0
+	return best
+
 func _unhandled_input(event: InputEvent) -> void:
 	if not stick.visible and event is InputEventMouseButton and event.pressed:
 		target = get_global_mouse_position().clamp(bounds.position, bounds.end)
@@ -40,7 +44,7 @@ func _process(delta: float) -> void:
 	var dir: Vector2 = stick.dir
 	if dir == Vector2.ZERO:
 		dir = Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
-	if stick.visible:
+	if stick.visible and not auto_moving:
 		target = Vector2.INF
 	if dir != Vector2.ZERO:
 		dir = Vector2.from_angle(snappedf(dir.angle(), PI / 4))
