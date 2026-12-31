@@ -7,25 +7,35 @@ var stick: Control
 var target := Vector2.INF
 var facing := 1.0
 var slash := 0.0
+var cooldown := 0.0
 
 const SLASH_TIME := 0.25
 const REACH := 70.0
 
 var auto_moving := false
 
-# Slashes, and returns the nearest monster in reach or null.
+# Basic attack: returns the monster hit, or null.
 func attack(monsters: Array):
-	if slash > 0:
+	if cooldown > 0:
 		return null
-	slash = SLASH_TIME
+	cooldown = 0.5
+	var best = nearest(monsters)
+	swing(best)
+	return best
+
+func nearest(monsters: Array):
 	var best = null
 	for m in monsters:
 		if m.alive() and position.distance_to(m.position) <= REACH:
 			if best == null or position.distance_to(m.position) < position.distance_to(best.position):
 				best = m
-	if best != null:
-		facing = 1.0 if best.position.x >= position.x else -1.0
 	return best
+
+func swing(target) -> void:
+	slash = SLASH_TIME
+	if target != null:
+		facing = 1.0 if target.position.x >= position.x else -1.0
+
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not stick.visible and event is InputEventMouseButton and event.pressed:
@@ -37,6 +47,7 @@ func _ready() -> void:
 	add_child(camera)
 
 func _process(delta: float) -> void:
+	cooldown -= delta
 	if slash > 0:
 		slash = max(slash - delta, 0.0)
 		queue_redraw()

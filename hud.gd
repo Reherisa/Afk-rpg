@@ -1,6 +1,6 @@
 extends CanvasLayer
 
-const VERSION := "0.0.4"
+const VERSION := "0.0.5"
 const DARK := Color("2b2420")
 const RED := Color("b83a36")
 const BLUE := Color("2f62b0")
@@ -13,7 +13,8 @@ var buttons: Array[Button] = []
 var log_box: Button
 var inv_button: Button
 var atk: Button
-var p1: Button
+var skill_buttons: Array[Button] = []
+var potion_buttons: Array[Button] = []
 var data
 var auto_enabled := false
 var bars := []
@@ -51,9 +52,9 @@ func _ready() -> void:
 	_anchor(stick, 25, 225, 0, 1)
 	# Bottom right
 	for i in 6:
-		_hud(424 + i % 3 * 44, 268 + (i / 3) * 44, 40, 40, str(i + 1), 1, 1)
-	p1 = _hud(334, 312, 40, 40, "P1", 1, 1, GREEN)
-	_hud(378, 312, 40, 40, "P2", 1, 1, GREEN)
+		skill_buttons.append(_hud(424 + i % 3 * 44, 268 + (i / 3) * 44, 40, 40, str(i + 1), 1, 1))
+	for i in 2:
+		potion_buttons.append(_hud(334 + i * 44, 312, 40, 40, "P%d" % (i + 1), 1, 1, GREEN))
 	atk = _hud(562, 282, 70, 70, "ATK", 1, 1, RED, 35)
 	atk.action_mode = BaseButton.ACTION_MODE_BUTTON_PRESS
 	_hud(576, 230, 44, 44, "A⇄B", 1, 1, BLUE, 22)
@@ -136,7 +137,12 @@ func _slider(parent: Control, kind: String, y: float) -> void:
 	var s := HSlider.new()
 	s.min_value = 10
 	s.max_value = 90
-	s.value = data.potion_at if kind == "HP" else 50
+	s.value = data.potion_at if kind == "HP" else data.mp_at
+	if kind == "MP":
+		label.text = "Drink MP potion below %d%%" % data.mp_at
+		s.value_changed.connect(func(v):
+			data.mp_at = int(v)
+			data.save())
 	if kind == "HP":
 		label.text = "Drink HP potion below %d%%" % data.potion_at
 		s.value_changed.connect(func(v):
@@ -174,29 +180,56 @@ func _tab(index: int) -> void:
 	elif index == 2:
 		_bag()
 	elif index == 3:
-		_btn(page, 92, 10, 120, 34, "Basic Attack", RED)
-		for i in 6:
-			_btn(page, 14 + i * 47, 70, 42, 42, str(i + 1))
-		_text(page, "No skills yet", 0, 130, 304, 20)
+		_skills()
 	else:
 		var info := _text(page, "Warrior preview", 0, 160, 304, 20)
 		for i in 6:
 			_btn(page, 39 + i % 3 * 76, (i / 3) * 28, 74, 26, CLASSES[i]).pressed.connect(func(): info.text = CLASSES[i] + " preview")
 		_btn(page, 112, 68, 80, 30, "Basic Attack", RED)
-		_btn(page, 59, 118, 90, 36, "Skill A (magic)\nLv 5", GOLD)
-		_btn(page, 155, 118, 90, 36, "Skill B (physical)\nLv 5", GOLD)
+		_btn(page, 59, 118, 90, 36, "Arcane Bolt\nLv %d" % data.skill_lv.magic, GOLD)
+		_btn(page, 155, 118, 90, 36, "Power Strike\nLv %d" % data.skill_lv.phys, GOLD)
 
 func _equipment() -> void:
 	var slots := ["Sword", "Head", "Armor", "Robe", "Pants", "Gloves", "Boots", "L Ring", "R Ring", "Neck", "Cape"]
 	for i in slots.size():
-		var b := _btn(page, 0 if i < 6 else 140, (i if i < 6 else i - 6) * 22, 44, 21, slots[i], GOLD if i == 0 else DARK)
+		var label: String = data.weapon.replace("Wooden ", "W. ") if i == 0 else slots[i]
+		var b := _btn(page, 0 if i < 6 else 140, (i if i < 6 else i - 6) * 20, 44, 19, label, GOLD if i == 0 else DARK)
+		b.add_theme_font_size_override("font_size", 8)
 		if i == 0:
-			b.pressed.connect(func(): log_box.text = "%s (equipment) +10 Base" % data.WEAPON)
-	_btn(page, 48, 0, 88, 130, "Warrior")
-	_text(page, "Physical Damage: %.1f\nMagic Damage: %.1f\nDefense: %d\nBase Damage: %.1f" % [data.physical(), data.magic(), data.DEFENSE, data.base_damage()], 0, 132, 184, 50)
-	var percent: float = data.bonus() * 100
-	var info := _btn(page, 188, 0, 116, 182, "Information\n\nPhys. Damage: %.1f%%\nMagic Damage: %.1f%%\nPhys. Resist: 0%%\nMagic Resist: 0%%\nCritical Rate: 0%%\nDodge: 0%%\nReflection: 0%%\nPiercing: 0%%" % [percent, percent])
+			b.pressed.connect(func(): log_box.text = "%s: +%d Base" % [data.weapon, data.WEAPONS[data.weapon].base])
+	_btn(page, 48, 0, 88, 118, "Warrior")
+	var s: Dictionary = data.stats
+	var left := _text(page, "Phys %.1f\nMagic %.1f\nDefense %d\nBase %.1f" % [data.physical(), data.magic(), data.DEFENSE, data.base_damage()], 0, 122, 104, 60)
+	var right := _text(page, "STR %d\nINT %d\nVIT %d\nDEX %d\nAGI %d" % [s.STR, s.INT, s.VIT, s.DEX, s.AGI], 108, 122, 76, 60)
+	for l in [left, right]:
+		l.add_theme_font_size_override("font_size", 8)
+		l.add_theme_constant_override("line_spacing", -1)
+	var info := _btn(page, 188, 0, 116, 182, "Information\n\nPhys. Damage: %.1f%%\nMagic Damage: %.1f%%\nPhys. Resist: 0%%\nMagic Resist: 0%%\nCritical Rate: 0%%\nDodge: 0%%\nReflection: 0%%\nPiercing: 0%%" % [data.phys_bonus() * 100, data.magic_bonus() * 100])
 	info.add_theme_font_size_override("font_size", 8)
+
+func _skills() -> void:
+	var row := 0
+	for kind in ["phys", "magic"]:
+		var y := row * 92
+		var lv: int = data.skill_lv[kind]
+		var detail := "locked" if lv == 0 else "+%d, +%d%%, hits %d" % [data.skill_flat(kind), data.skill_pct(kind), data.skill_damage(kind)]
+		_text(page, "%s  Lv %d/10\n%s" % [data.SKILLS[kind], lv, detail], 0, y, 230, 36)
+		if data.skill_points() > 0 and lv < 10:
+			_btn(page, 250, y + 4, 44, 28, "+1", GREEN).pressed.connect(func():
+				data.skill_lv[kind] += 1
+				_changed(3))
+		if lv > 0:
+			for i in 6:
+				_btn(page, 14 + i * 47, y + 40, 42, 32, "Slot %d" % (i + 1), GOLD if data.skill_slots[i] == kind else DARK).pressed.connect(func():
+					data.skill_slots[i] = kind
+					_changed(3))
+		row += 1
+	_text(page, "Skill points: %d" % data.skill_points(), 0, 168, 304, 14)
+
+func _changed(tab: int) -> void:
+	data.save()
+	refresh()
+	_tab.call_deferred(tab)
 
 func _attributes() -> void:
 	var names := ["STR", "INT", "VIT", "DEX", "AGI"]
@@ -205,16 +238,39 @@ func _attributes() -> void:
 		_btn(page, 40, i * 30, 90, 28, "%s  %d" % [key, data.stats[key]])
 		if data.points > 0:
 			_btn(page, 134, i * 30, 28, 28, "+", GREEN).pressed.connect(_spend.bind(key))
-	_text(page, "Free points: %d\nSkill points: %d" % [data.points, data.skill_points], 170, 40, 130, 60)
+	_text(page, "Free points: %d\nSkill points: %d" % [data.points, data.skill_points()], 170, 40, 130, 60)
 
 func _bag() -> void:
+	var info := _text(page, "Tap an item", 188, 0, 116, 60)
+	var actions := Control.new()
+	actions.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_add(page, actions, 188, 64, 116, 110)
 	for i in 49:
-		var slot := _btn(page, 62 + i % 7 * 26, (i / 7) * 26, 24, 24, "")
+		var slot := _btn(page, i % 7 * 26, (i / 7) * 26, 24, 24, "")
 		if i < data.items.size():
 			var it: Dictionary = data.items[i]
-			slot.text = str(it.count)
-			slot.add_theme_color_override("font_color", Color("7ad15a"))
-			slot.pressed.connect(func(): log_box.text = "%s (%s) %d/%d" % [it.name, it.type, it.count, data.STACK[it.type]])
+			var short: String = {"HP Potion": "HP", "MP Potion": "MP", "Sword A": "SwA", "Sword B": "SwB", "Wooden Sword": "WS", "Slime Gel": "Gel"}.get(it.name, "?")
+			slot.text = short
+			slot.add_theme_font_size_override("font_size", 7)
+			slot.pressed.connect(_select.bind(it, info, actions))
+
+func _select(it: Dictionary, info: Label, actions: Control) -> void:
+	info.text = "%s\n%s\n%d/%d" % [it.name, it.type, it.count, data.STACK[it.type]]
+	for c in actions.get_children():
+		c.hide()
+		c.queue_free()
+	if it.type == "potion":
+		for i in 2:
+			_btn(actions, 8, i * 34, 100, 30, "Put in P%d" % (i + 1), GREEN).pressed.connect(func():
+				data.potion_slots[i] = it.name
+				_changed(2))
+	elif it.type == "equipment":
+		var need: int = data.WEAPONS[it.name].level
+		_btn(actions, 8, 0, 100, 30, "Equip (Lv %d)" % need, GREEN).pressed.connect(func():
+			if data.equip(it.name):
+				_changed(0)
+			else:
+				log_box.text = "Needs level %d" % need)
 
 func _spend(key: String) -> void:
 	if data.points <= 0:
@@ -285,6 +341,14 @@ func _bar(y: float, text: String, color: Color) -> void:
 	bars.append([r, _text(self, text, 14, y, 138, 16)])
 
 func refresh() -> void:
+	for i in 6:
+		var kind: String = data.skill_slots[i]
+		skill_buttons[i].text = str(i + 1) if kind == "" else ("Power\nStrike" if kind == "phys" else "Arcane\nBolt")
+	for i in 2:
+		var item: String = data.potion_slots[i]
+		potion_buttons[i].text = "P%d" % (i + 1) if item == "" else "%s\n%d" % [item.left(2), data.count_of(item)]
+	bars[1][0].size.x = 138.0 * data.mp / 100
+	bars[1][1].text = "MP %d/100" % data.mp
 	bars[0][0].size.x = 138.0 * data.hp / data.max_hp()
 	bars[0][1].text = "HP %d/%d" % [data.hp, data.max_hp()]
 	var percent := minf(100.0 * data.exp / data.exp_needed(), 99.9)

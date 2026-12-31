@@ -13,7 +13,7 @@ var slimes := []
 var data = preload("res://data.gd").new()
 var auto_on := false # auto is running (starts with one hit)
 var anchor := Vector2.ZERO
-var potion_wait := 0.0
+var skill_wait := {"phys": 0.0, "magic": 0.0}
 
 func _ready() -> void:
 	data.load_game()
@@ -36,7 +36,10 @@ func _ready() -> void:
 		slimes.append(slime)
 	add_child(player)
 	hud.atk.pressed.connect(_attack)
-	hud.p1.pressed.connect(_drink)
+	for i in 6:
+		hud.skill_buttons[i].pressed.connect(_skill.bind(i))
+	for i in 2:
+		hud.potion_buttons[i].pressed.connect(func(): _drink(data.potion_slots[i]))
 	hud.refresh()
 
 func _float(at: Vector2, text: String, color: Color) -> void:
@@ -53,12 +56,27 @@ func _float(at: Vector2, text: String, color: Color) -> void:
 
 func _attack() -> void:
 	var slime = player.attack(slimes)
-	if slime == null:
+	if slime != null:
+		_strike(slime, data.damage())
+
+func _skill(index: int) -> void:
+	var kind: String = data.skill_slots[index]
+	if kind == "" or data.skill_lv[kind] == 0 or skill_wait[kind] > 0:
 		return
+	var slime = player.nearest(slimes)
+	if slime == null or data.mp < 10:
+		hud.log_box.text = "No target" if slime == null else "Not enough MP"
+		return
+	skill_wait[kind] = 1.0
+	data.mp -= 10
+	player.swing(slime)
+	_float(player.position + Vector2(0, -16), data.SKILLS[kind], Color("7ec8ff"))
+	_strike(slime, data.skill_damage(kind))
+
+func _strike(slime: Node2D, damage: int) -> void:
 	if hud.auto_enabled and not auto_on:
 		auto_on = true
 		anchor = player.position
-	var damage: int = data.damage()
 	slime.hit(damage)
 	_float(slime.position, str(damage), Color.WHITE)
 	var gain := 1
@@ -81,24 +99,34 @@ func _bitten() -> void:
 	_float(player.position, "-%d" % damage, Color("ff6b63"))
 	if data.hp <= 0:
 		data.hp = data.max_hp()
+		data.mp = 100
 		if in_field:
 			_travel()
 		hud.log_box.text = "You fell. Back in the village"
 	hud.refresh()
 
-func _drink() -> void:
-	if potion_wait > 0 or data.hp >= data.max_hp():
+func _drink(name: String) -> void:
+	var is_hp := name == "HP Potion"
+	if name == "" or (data.hp >= data.max_hp() if is_hp else data.mp >= 100):
 		return
-	potion_wait = 3.0
-	data.hp = mini(data.hp + 30, data.max_hp())
-	_float(player.position, "+30 HP", Color("7dff8a"))
+	if not data.use_item(name):
+		hud.log_box.text = "No %s left" % name
+		return
+	if is_hp:
+		data.hp = mini(data.hp + 30, data.max_hp())
+	else:
+		data.mp = mini(data.mp + 30, 100)
+	_float(player.position, "+30 " + name.left(2), Color("7dff8a"))
+	data.save()
 	hud.refresh()
 
 func _auto() -> void:
 	if not hud.auto_enabled:
 		auto_on = false
 	if auto_on and data.hp * 100 < data.potion_at * data.max_hp():
-		_drink()
+		_drink("HP Potion")
+	if auto_on and data.mp < data.mp_at:
+		_drink("MP Potion")
 	var best = null
 	if auto_on and in_field and hud.stick.dir == Vector2.ZERO:
 		for s in slimes:
@@ -115,7 +143,8 @@ func _auto() -> void:
 		_attack()
 
 func _process(delta: float) -> void:
-	potion_wait -= delta
+	for k in skill_wait:
+		skill_wait[k] -= delta
 	_auto()
 	var portal := FIELD_PORTAL if in_field else VILLAGE_PORTAL
 	if player.position.distance_to(portal) < 24:
