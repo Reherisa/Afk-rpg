@@ -1,6 +1,6 @@
 extends CanvasLayer
 
-const VERSION := "0.0.6"
+const VERSION := "0.0.7"
 const DARK := Color("2b2420")
 const RED := Color("b83a36")
 const BLUE := Color("2f62b0")
@@ -199,15 +199,29 @@ func _tab(index: int) -> void:
 func _equipment() -> void:
 	var slots := ["Sword", "Head", "Armor", "Robe", "Pants", "Gloves", "Boots", "L Ring", "R Ring", "Neck", "Cape"]
 	for i in slots.size():
-		var label: String = data.weapon.replace("Wooden ", "W. ") if i == 0 else slots[i]
-		var b := _btn(page, 0 if i < 6 else 140, (i if i < 6 else i - 6) * 20, 44, 19, label, GOLD if i == 0 else DARK)
+		var worn: String = data.weapon if i == 0 else (data.armor if i == 2 else "")
+		var label: String = slots[i] if worn == "" else worn.replace("Wooden ", "W. ").replace("Armor ", "Armor\u00a0")
+		var b := _btn(page, 0 if i < 6 else 140, (i if i < 6 else i - 6) * 20, 44, 19, label, DARK if worn == "" else GOLD)
 		b.add_theme_font_size_override("font_size", 8)
-		if i == 0:
-			b.pressed.connect(func(): log_box.text = "%s: +%d Base" % [data.weapon, data.WEAPONS[data.weapon].base])
-	_btn(page, 48, 0, 88, 118, "Warrior")
+		b.pressed.connect(func():
+			if worn == "":
+				log_box.text = "Empty slot"
+			else:
+				_popup_item(worn))
+	_btn(page, 48, 0, 88, 118, "")
+	var art := AtlasTexture.new()
+	art.atlas = load("res://hero_%s.png" % data.ARMORS.get(data.armor, "plain"))
+	art.region = Rect2(0, 0, 48, 64)
+	var preview := TextureRect.new()
+	preview.texture = art
+	preview.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_add(page, preview, 48, 4, 88, 110)
 	var s: Dictionary = data.stats
 	var left := _text(page, "Phys %.1f\nMagic %.1f\nDef / M.Def %d\nBase %.1f" % [data.physical(), data.magic(), data.defense(), data.base_damage()], 0, 122, 104, 60)
-	var right := _text(page, "STR %d\nINT %d\nVIT %d\nDEX %d\nAGI %d" % [s.STR, s.INT, s.VIT, s.DEX, s.AGI], 108, 122, 76, 60)
+	var right := _text(page, "STR %d  INT %d\nVIT %d  DEX %d\nAGI %d" % [s.STR, s.INT, s.VIT, s.DEX, s.AGI], 108, 122, 76, 60)
 	for l in [left, right]:
 		l.add_theme_font_size_override("font_size", 8)
 		l.add_theme_constant_override("line_spacing", -1)
@@ -238,6 +252,21 @@ func _changed(tab: int) -> void:
 	refresh()
 	_tab.call_deferred(tab)
 
+func _about(name: String) -> String:
+	return {"Wooden Sword": "+10 Base Damage", "Sword A": "+10 Base Damage\n+100 Physical, +10%", "Sword B": "+10 Base Damage\n+100 Magic, +10%", "Armor A": "Physical armor (red)\nNo stats yet", "Armor B": "Magic armor (blue)\nNo stats yet"}.get(name, "")
+
+func _popup_item(name: String) -> void:
+	var box := Panel.new()
+	box.add_theme_stylebox_override("panel", _style(Color("3a302a"), 6))
+	_add(page, box, 52, 8, 200, 166)
+	var type := "Armor" if data.ARMORS.has(name) else "Weapon"
+	_text(box, "%s\n%s - Level %d\n\n%s" % [name, type, data.req_level(name), _about(name)], 8, 8, 184, 110)
+	_btn(box, 170, 4, 26, 22, "X", RED).pressed.connect(func(): _tab.call_deferred(0))
+	if name != "Wooden Sword":
+		_btn(box, 50, 128, 100, 30, "Unequip", GREEN).pressed.connect(func():
+			data.unequip(name)
+			_changed(0))
+
 func _attributes() -> void:
 	var names := ["STR", "INT", "VIT", "DEX", "AGI"]
 	for i in names.size():
@@ -256,13 +285,13 @@ func _bag() -> void:
 		var slot := _btn(page, i % 7 * 26, (i / 7) * 26, 24, 24, "")
 		if i < data.items.size():
 			var it: Dictionary = data.items[i]
-			var short: String = {"HP Potion": "HP", "MP Potion": "MP", "Sword A": "SwA", "Sword B": "SwB", "Wooden Sword": "WS", "Slime Gel": "Gel", "Wolf Fang": "Fang"}.get(it.name, "?")
+			var short: String = {"HP Potion": "HP", "MP Potion": "MP", "Sword A": "SwA", "Sword B": "SwB", "Wooden Sword": "WS", "Slime Gel": "Gel", "Wolf Fang": "Fang", "Armor A": "ArA", "Armor B": "ArB"}.get(it.name, "?")
 			slot.text = short
 			slot.add_theme_font_size_override("font_size", 7)
 			slot.pressed.connect(_select.bind(it, info, actions))
 
 func _select(it: Dictionary, info: Label, actions: Control) -> void:
-	var about: String = {"HP Potion": "Restores 30 HP\n2s cooldown", "MP Potion": "Restores 30 MP\n2s cooldown", "Slime Gel": "Sell for 2 gold", "Wolf Fang": "Sell for 6 gold", "Wooden Sword": "+10 Base", "Sword A": "+100 Phys, +10%\n+10 Base", "Sword B": "+100 Magic, +10%\n+10 Base"}.get(it.name, "")
+	var about: String = {"HP Potion": "Restores 30 HP\n2s cooldown", "MP Potion": "Restores 30 MP\n2s cooldown", "Slime Gel": "Sell for 2 gold", "Wolf Fang": "Sell for 6 gold", "Wooden Sword": "+10 Base", "Sword A": "+100 Phys, +10%\n+10 Base", "Sword B": "+100 Magic, +10%\n+10 Base", "Armor A": "Red look\nNo stats yet", "Armor B": "Blue look\nNo stats yet"}.get(it.name, "")
 	info.text = "%s (%d/%d)\n%s\n%s" % [it.name, it.count, data.STACK[it.type], it.type, about]
 	for c in actions.get_children():
 		c.hide()
@@ -273,7 +302,7 @@ func _select(it: Dictionary, info: Label, actions: Control) -> void:
 				data.potion_slots[i] = it.name
 				_changed(2))
 	elif it.type == "equipment":
-		var need: int = data.WEAPONS[it.name].level
+		var need: int = data.req_level(it.name)
 		_btn(actions, 8, 0, 100, 30, "Equip (Lv %d)" % need, GREEN).pressed.connect(func():
 			if data.equip(it.name):
 				_changed(0)

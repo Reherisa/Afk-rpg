@@ -28,6 +28,9 @@ const WEAPONS := {
 	"Sword A": {"level": 5, "base": 10.0, "phys": 100.0, "magic": 0.0, "phys_pct": 0.10, "magic_pct": 0.0},
 	"Sword B": {"level": 5, "base": 10.0, "phys": 0.0, "magic": 100.0, "phys_pct": 0.0, "magic_pct": 0.10},
 }
+const ARMORS := {"Armor A": "red", "Armor B": "blue"} # name -> sprite
+var armor := ""
+var gifted7 := false
 const SKILLS := {"phys": "Power Strike", "magic": "Arcane Bolt"}
 
 # Character 10 + weapon base, plus 0.1 for each STR above the starting 10.
@@ -81,12 +84,30 @@ func use_item(name: String) -> bool:
 			return true
 	return false
 
+func req_level(name: String) -> int:
+	return WEAPONS[name].level if WEAPONS.has(name) else 1
+
 func equip(name: String) -> bool:
-	if level < WEAPONS[name].level or not use_item(name):
+	if level < req_level(name) or not use_item(name):
 		return false
-	add_item(weapon, "equipment")
-	weapon = name
+	if ARMORS.has(name):
+		if armor != "":
+			add_item(armor, "equipment")
+		armor = name
+	else:
+		add_item(weapon, "equipment")
+		weapon = name
 	return true
+
+# Armor comes off; a sword is swapped back to the Wooden Sword.
+func unequip(name: String) -> void:
+	if name == armor and add_item(armor, "equipment"):
+		armor = ""
+	elif name == weapon and name != "Wooden Sword":
+		if count_of("Wooden Sword") > 0:
+			equip("Wooden Sword")
+		elif add_item(weapon, "equipment"):
+			weapon = "Wooden Sword"
 
 func give_starter() -> void:
 	if gifted:
@@ -144,7 +165,7 @@ func add_item(name: String, type: String, amount := 1) -> bool:
 	items.append({"name": name, "type": type, "count": mini(amount, STACK[type])})
 	return true
 
-const KEYS := ["level", "exp", "stats", "points", "items", "potion_at", "mp_at", "weapon", "potion_slots", "skill_slots", "skill_lv", "gifted", "gold"]
+const KEYS := ["level", "exp", "stats", "points", "items", "potion_at", "mp_at", "weapon", "potion_slots", "skill_slots", "skill_lv", "gifted", "gold", "armor", "gifted7"]
 
 func save() -> void:
 	var f := FileAccess.open(path, FileAccess.WRITE)
@@ -171,3 +192,7 @@ func load_game() -> void:
 				it.count = int(it.count)
 			hp = max_hp()
 	give_starter()
+	if not gifted7:
+		gifted7 = true
+		add_item("Armor A", "equipment")
+		add_item("Armor B", "equipment")

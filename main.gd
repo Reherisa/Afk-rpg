@@ -30,6 +30,7 @@ func _ready() -> void:
 	add_child(hud)
 	player = preload("res://player.gd").new()
 	player.stick = hud.stick
+	player.data = data
 	player.position = Vector2(320, 180)
 	player.bounds = Rect2(-100, -55, 840, 470)
 	for kind in ["slime", "wolf"]:

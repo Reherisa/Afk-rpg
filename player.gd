@@ -4,6 +4,10 @@ const SPEED := 150.0
 
 var bounds: Rect2
 var stick: Control
+var data
+var row := 0 # 0 front, 1 back, 2 side
+var walk := 0.0
+const SHEETS := {"": preload("res://hero_plain.png"), "red": preload("res://hero_red.png"), "blue": preload("res://hero_blue.png")}
 var target := Vector2.INF
 var facing := 1.0
 var slash := 0.0
@@ -42,6 +46,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		target = get_global_mouse_position().clamp(bounds.position, bounds.end)
 
 func _ready() -> void:
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	var camera := Camera2D.new()
 	camera.zoom = Vector2(0.85, 0.85)
 	add_child(camera)
@@ -51,7 +56,22 @@ func _process(delta: float) -> void:
 	if slash > 0:
 		slash = max(slash - delta, 0.0)
 		queue_redraw()
-	var old_x := position.x
+	var old := position
+	_move(delta)
+	var moved := position - old
+	if moved.length() > 0.01:
+		walk += delta * 8
+		if absf(moved.x) >= absf(moved.y) * 0.9:
+			row = 2
+			if absf(moved.x) > 0.01:
+				facing = signf(moved.x)
+		else:
+			row = 0 if moved.y > 0 else 1
+	else:
+		walk = 0
+	queue_redraw()
+
+func _move(delta: float) -> void:
 	var dir: Vector2 = stick.dir
 	if dir == Vector2.ZERO:
 		dir = Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
@@ -65,13 +85,15 @@ func _process(delta: float) -> void:
 		if not is_equal_approx(position.x, target.x) and not is_equal_approx(position.y, target.y):
 			step *= 0.707
 		position = Vector2(move_toward(position.x, target.x, step), move_toward(position.y, target.y, step))
-	if not is_equal_approx(position.x, old_x):
-		facing = signf(position.x - old_x)
-
 func _draw() -> void:
-	draw_rect(Rect2(-9, -2, 18, 19), Color("3f6fb5"))
-	draw_circle(Vector2(0, -9), 10, Color("f2c9a0"))
-	draw_circle(Vector2(0, -15), 7, Color("6b3f22"))
+	var look: String = data.ARMORS.get(data.armor, "")
+	var side := row == 2 or slash > 0
+	var frame := int(walk) % 4 if walk > 0 else (1 if side else 0)
+	draw_set_transform(Vector2(0, 18), 0, Vector2(1, 0.4))
+	draw_circle(Vector2.ZERO, 16, Color(0, 0, 0, 0.25))
+	draw_set_transform(Vector2.ZERO, 0, Vector2(facing if side else 1.0, 1))
+	draw_texture_rect_region(SHEETS[look], Rect2(-27.6, -51.3, 55.2, 73.6), Rect2(frame * 48, (2 if side else row) * 64, 48, 64))
+	draw_set_transform(Vector2.ZERO)
 	if slash > 0:
 		# Sword swings from up to down on the side you face.
 		var angle := lerpf(-1.4, 1.4, 1.0 - slash / SLASH_TIME)
