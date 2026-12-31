@@ -1,33 +1,17 @@
 extends Node2D
 
 const SPEED := 150.0
-const DEADZONE := 12.0
 
 var bounds: Rect2
-var touch_id := -1
-var touch_start := Vector2.ZERO
-var touch_dir := Vector2.ZERO
+var stick: Control
 
 func _ready() -> void:
 	var camera := Camera2D.new()
-	camera.zoom = Vector2(0.75, 0.75)
+	camera.zoom = Vector2(0.85, 0.85)
 	add_child(camera)
 
-# Drag anywhere on the screen to move.
-func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventScreenTouch:
-		if event.pressed and touch_id == -1:
-			touch_id = event.index
-			touch_start = event.position
-		elif not event.pressed and event.index == touch_id:
-			touch_id = -1
-			touch_dir = Vector2.ZERO
-	elif event is InputEventScreenDrag and event.index == touch_id:
-		var offset: Vector2 = event.position - touch_start
-		touch_dir = offset.normalized() if offset.length() > DEADZONE else Vector2.ZERO
-
 func _process(delta: float) -> void:
-	var dir := touch_dir
+	var dir: Vector2 = stick.dir
 	if dir == Vector2.ZERO:
 		dir = Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
 	if dir != Vector2.ZERO:

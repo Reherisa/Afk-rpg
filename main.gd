@@ -6,8 +6,10 @@ func _ready() -> void:
 	var player := preload("res://player.gd").new()
 	player.position = Vector2(320, 180)
 	player.bounds = Rect2(-100, -55, 840, 470)
+	var hud := preload("res://hud.gd").new()
+	add_child(hud)
+	player.stick = hud.stick
 	add_child(player)
-	add_child(preload("res://hud.gd").new())
 
 func _draw() -> void:
 	draw_rect(Rect2(-600, -300, 1840, 960), Color("8fbf6a"))
