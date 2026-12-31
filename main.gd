@@ -2,16 +2,68 @@ extends Node2D
 
 const INK := Color("4a3326")
 
+const VILLAGE_PORTAL := Vector2(-80, 180)
+const FIELD_PORTAL := Vector2(720, 180)
+
+var in_field := false
+var player: Node2D
+var hud: CanvasLayer
+var slime: Node2D
+
 func _ready() -> void:
-	var player := preload("res://player.gd").new()
+	hud = preload("res://hud.gd").new()
+	add_child(hud)
+	slime = preload("res://monster.gd").new()
+	slime.position = Vector2(250, 180)
+	slime.hide()
+	add_child(slime)
+	player = preload("res://player.gd").new()
+	player.stick = hud.stick
 	player.position = Vector2(320, 180)
 	player.bounds = Rect2(-100, -55, 840, 470)
-	var hud := preload("res://hud.gd").new()
-	add_child(hud)
-	player.stick = hud.stick
 	add_child(player)
+	hud.atk.pressed.connect(_attack)
+
+func _attack() -> void:
+	if player.attack(slime):
+		hud.log_box.text = "Slime HP %d/%d" % [slime.hp, slime.MAX_HP] if slime.hp > 0 else "Slime defeated!"
+
+func _process(_delta: float) -> void:
+	var portal := FIELD_PORTAL if in_field else VILLAGE_PORTAL
+	if player.position.distance_to(portal) < 24:
+		_travel()
+
+func _travel() -> void:
+	in_field = not in_field
+	slime.active = in_field
+	# Arrive a little away from the return portal so you do not bounce back.
+	player.position = Vector2(660 if in_field else -20, 180)
+	player.target = Vector2.INF
+	hud.place.text = "Slime Field" if in_field else "Fox Village"
+	hud.log_box.text = "Entered " + hud.place.text
+	queue_redraw()
 
 func _draw() -> void:
+	if in_field:
+		_draw_field()
+	else:
+		_draw_village()
+	var portal := FIELD_PORTAL if in_field else VILLAGE_PORTAL
+	draw_circle(portal, 24, Color("8a5a9e"))
+	draw_circle(portal, 14, Color("c9a0e0"))
+	draw_string(ThemeDB.fallback_font, portal + Vector2(-30, -30), "Village" if in_field else "Exit", HORIZONTAL_ALIGNMENT_CENTER, 60, 11)
+
+func _draw_field() -> void:
+	draw_rect(Rect2(-600, -300, 1840, 960), Color("6f9e55"))
+	draw_rect(Rect2(250, 160, 990, 40), Color("b89a68"))
+	draw_circle(Vector2(250, 180), 90, Color("b89a68"))
+	for t in [Vector2(-40,0), Vector2(60,60), Vector2(130,-20), Vector2(40,320), Vector2(180,380), Vector2(420,40), Vector2(520,320), Vector2(600,60), Vector2(380,330), Vector2(-60,230)]:
+		draw_circle(t, 26, Color("3d6b3a"))
+		draw_arc(t, 26, 0, TAU, 24, INK, 2)
+	for r in [Vector2(120,270), Vector2(450,110), Vector2(330,40)]:
+		draw_circle(r, 14, Color("8d8a82"))
+
+func _draw_village() -> void:
 	draw_rect(Rect2(-600, -300, 1840, 960), Color("8fbf6a"))
 	var road := Color("d9b77e")
 	draw_rect(Rect2(300, -300, 40, 960), road)

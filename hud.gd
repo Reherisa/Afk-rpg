@@ -1,6 +1,6 @@
 extends CanvasLayer
 
-const VERSION := "0.0.1"
+const VERSION := "0.0.2"
 const DARK := Color("2b2420")
 const RED := Color("b83a36")
 const BLUE := Color("2f62b0")
@@ -12,6 +12,8 @@ var stick: Control
 var buttons: Array[Button] = []
 var log_box: Button
 var inv_button: Button
+var atk: Button
+var place: Button
 var menu: Control
 var win: Control
 var page: Control
@@ -36,7 +38,7 @@ func _ready() -> void:
 		line.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_add(self, line, 0, 0, r.size.x, r.size.y)
 		_anchor(line, r.position.x, r.position.y, 1, 0)
-	_hud(542, 81, 90, 24, "Fox Village", 1, 0)
+	place = _hud(542, 81, 90, 24, "Fox Village", 1, 0)
 	_hud(542, 110, 90, 34, "Quest: move\nand attack", 1, 0).pressed.connect(_popup.bind("Quests"))
 	stick = preload("res://joystick.gd").new()
 	stick.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -47,7 +49,8 @@ func _ready() -> void:
 		_hud(424 + i % 3 * 44, 268 + (i / 3) * 44, 40, 40, str(i + 1), 1, 1)
 	_hud(334, 312, 40, 40, "P1", 1, 1, GREEN)
 	_hud(378, 312, 40, 40, "P2", 1, 1, GREEN)
-	_hud(562, 282, 70, 70, "ATK", 1, 1, RED, 35)
+	atk = _hud(562, 282, 70, 70, "ATK", 1, 1, RED, 35)
+	atk.action_mode = BaseButton.ACTION_MODE_BUTTON_PRESS
 	_hud(576, 230, 44, 44, "A⇄B", 1, 1, BLUE, 22)
 	_hud(576, 180, 44, 44, "TGT", 1, 1, Color("8a5a9e"), 22)
 	# Menu list, placed beside the Menu button so it covers no HUD
@@ -213,7 +216,7 @@ func _hud(x: float, y: float, w: float, h: float, text: String, ax: float, ay: f
 	var b := _btn(self, 0, 0, w, h, text, color, radius)
 	_anchor(b, x, y, ax, ay)
 	if text != "" and text != "Inventory":
-		b.pressed.connect(func(): log_box.text = "Pressed: " + text.replace("\n", " "))
+		b.pressed.connect(func(): log_box.text = "Pressed: " + b.text.replace("\n", " "))
 	return b
 
 func _text(parent: Node, text: String, x: float, y: float, w: float, h: float) -> Label:
