@@ -1,6 +1,7 @@
 extends RefCounted
 
-const SAVE := "user://save_v4.json"
+var path := "user://save_v4.json"
+var gold := 100
 const STACK := {"material": 1000, "potion": 1000, "equipment": 1}
 
 var level := 1
@@ -28,7 +29,6 @@ const WEAPONS := {
 	"Sword B": {"level": 5, "base": 10.0, "phys": 0.0, "magic": 100.0, "phys_pct": 0.0, "magic_pct": 0.10},
 }
 const SKILLS := {"phys": "Power Strike", "magic": "Arcane Bolt"}
-const DEFENSE := 40
 
 # Character 10 + weapon base, plus 0.1 for each STR above the starting 10.
 func base_damage() -> float:
@@ -92,16 +92,30 @@ func give_starter() -> void:
 	if gifted:
 		return
 	gifted = true
-	items.append({"name": "HP Potion", "type": "potion", "count": 1000})
-	items.append({"name": "MP Potion", "type": "potion", "count": 1000})
+	items.append({"name": "HP Potion", "type": "potion", "count": 50})
+	items.append({"name": "MP Potion", "type": "potion", "count": 50})
 	add_item("Sword A", "equipment")
 	add_item("Sword B", "equipment")
 
 func damage() -> int:
 	return roundi(physical() + magic())
 
-func damage_taken(base: int) -> int:
-	return base
+# Physical and magic defense: 40, plus 1 per DEX above 10.
+func defense() -> int:
+	return 40 + stats.DEX - 10
+
+func damage_taken(base: int, penalty: float) -> int:
+	return maxi(1, roundi(base * 100.0 / (100 + defense()) * penalty))
+
+# kind "" is the basic attack.
+func damage_to(m, kind: String, penalty: float) -> int:
+	var p := physical()
+	var g := magic()
+	if kind == "phys":
+		p = (p + skill_flat(kind)) * (1.0 + skill_pct(kind) / 100.0)
+	elif kind == "magic":
+		g = (g + skill_flat(kind)) * (1.0 + skill_pct(kind) / 100.0)
+	return maxi(1, roundi((p * 100.0 / (100 + m.defense) + g * 100.0 / (100 + m.magic_defense)) * penalty))
 
 func exp_needed() -> int:
 	return 50 * level
@@ -120,20 +134,20 @@ func gain_exp(amount: int) -> bool:
 	return up
 
 # Materials stack to 1000, equipment takes one slot each. The bag holds 49 slots.
-func add_item(name: String, type: String) -> bool:
+func add_item(name: String, type: String, amount := 1) -> bool:
 	for it in items:
-		if it.name == name and it.type == type and it.count < STACK[type]:
-			it.count += 1
+		if it.name == name and it.count < STACK[type]:
+			it.count = mini(it.count + amount, STACK[type])
 			return true
 	if items.size() >= 49:
 		return false
-	items.append({"name": name, "type": type, "count": 1})
+	items.append({"name": name, "type": type, "count": mini(amount, STACK[type])})
 	return true
 
-const KEYS := ["level", "exp", "stats", "points", "items", "potion_at", "mp_at", "weapon", "potion_slots", "skill_slots", "skill_lv", "gifted"]
+const KEYS := ["level", "exp", "stats", "points", "items", "potion_at", "mp_at", "weapon", "potion_slots", "skill_slots", "skill_lv", "gifted", "gold"]
 
 func save() -> void:
-	var f := FileAccess.open(SAVE, FileAccess.WRITE)
+	var f := FileAccess.open(path, FileAccess.WRITE)
 	if f:
 		var out := {}
 		for k in KEYS:
@@ -141,8 +155,8 @@ func save() -> void:
 		f.store_string(JSON.stringify(out))
 
 func load_game() -> void:
-	if FileAccess.file_exists(SAVE):
-		var d = JSON.parse_string(FileAccess.get_file_as_string(SAVE))
+	if FileAccess.file_exists(path):
+		var d = JSON.parse_string(FileAccess.get_file_as_string(path))
 		if d is Dictionary:
 			for k in KEYS:
 				if d.has(k):
@@ -152,6 +166,7 @@ func load_game() -> void:
 				stats[k] = int(stats[k])
 			for k in skill_lv:
 				skill_lv[k] = int(skill_lv[k])
+			gold = int(gold)
 			for it in items:
 				it.count = int(it.count)
 			hp = max_hp()

@@ -1,19 +1,27 @@
 extends Node2D
 
 const INK := Color("4a3326")
+const NPC := Vector2(400, 140)
+const NAMES := {"village": "Fox Village", "slime": "Slime Field", "wolf": "Wolf Forest"}
+# Portals per map: position -> [destination, arrival point]
+const PORTALS := {
+	"village": {Vector2(-80, 180): ["slime", Vector2(440, 180)], Vector2(720, 180): ["wolf", Vector2(210, 180)]},
+	"slime": {Vector2(510, 180): ["village", Vector2(-20, 180)]},
+	"wolf": {Vector2(140, 180): ["village", Vector2(660, 180)]},
+}
+# Level penalty by level gap 0..5 (index 6 = six or more)
+const HIGH := {"dealt": [1, .95, .9, .8, .65, .5, .1], "taken": [1, 1.05, 1.1, 1.2, 1.35, 1.5, 2], "exp": [1, 1.05, 1.1, 1, .75, .5, .1], "drop": [1, 1.05, 1.1, 1, .75, .5, .1]}
+const LOW := {"dealt": [1, 1.05, 1.1, 1.15, 1.2, 1.25, 1.5], "taken": [1, .95, .9, .85, .8, .75, .5], "exp": [1, .95, .85, .7, .5, .25, 0], "drop": [1, .95, .85, .7, .5, .25, .1]}
 
-const VILLAGE_PORTAL := Vector2(-80, 180)
-const FIELD_PORTAL := Vector2(510, 180)
-
-var in_field := false
+var map := "village"
 var player: Node2D
 var hud: CanvasLayer
-
-var slimes := []
+var monsters := []
 var data = preload("res://data.gd").new()
 var auto_on := false # auto is running (starts with one hit)
 var anchor := Vector2.ZERO
 var skill_wait := {"phys": 0.0, "magic": 0.0}
+var potion_wait := {"HP Potion": 0.0, "MP Potion": 0.0}
 
 func _ready() -> void:
 	data.load_game()
@@ -24,16 +32,21 @@ func _ready() -> void:
 	player.stick = hud.stick
 	player.position = Vector2(320, 180)
 	player.bounds = Rect2(-100, -55, 840, 470)
-	for offset in [Vector2(0, 0), Vector2(-70, -60), Vector2(-80, 60), Vector2(10, -85), Vector2(0, 85)]:
-		var slime := preload("res://monster.gd").new()
-		slime.home = Vector2(230, 180) + offset
-		slime.position = slime.home
-		slime.prey = player
-		slime.aggressive = slimes.is_empty()
-		slime.bite.connect(_bitten)
-		slime.hide()
-		add_child(slime)
-		slimes.append(slime)
+	for kind in ["slime", "wolf"]:
+		var pack := []
+		for offset in [Vector2(0, 0), Vector2(-70, -70), Vector2(-80, 70), Vector2(20, -100), Vector2(10, 100)]:
+			var m := preload("res://monster.gd").new()
+			m.kind = kind
+			m.home = (Vector2(230, 180) if kind == "slime" else Vector2(470, 180)) + offset
+			m.prey = player
+			m.pack = pack
+			m.aggressive = pack.is_empty()
+			m.bite.connect(_bitten)
+			m.spawn()
+			m.hide()
+			add_child(m)
+			pack.append(m)
+			monsters.append(m)
 	add_child(player)
 	hud.atk.pressed.connect(_attack)
 	for i in 6:
@@ -54,64 +67,91 @@ func _float(at: Vector2, text: String, color: Color) -> void:
 	t.tween_property(l, "position:y", l.position.y - 28, 0.7)
 	t.tween_callback(l.queue_free)
 
-func _attack() -> void:
-	var slime = player.attack(slimes)
-	if slime != null:
-		_strike(slime, data.damage())
+func _penalty(m: Node2D, what: String) -> float:
+	var gap: int = m.level - data.level
+	return (HIGH if gap > 0 else LOW)[what][mini(absi(gap), 6)]
 
-func _skill(index: int) -> void:
+func _attack() -> void:
+	if player.cooldown > 0:
+		return
+	var m = player.attack(monsters)
+	hud.cool(hud.atk, 0.5)
+	if m != null:
+		_strike(m, "")
+
+func _skill(index: int) -> bool:
 	var kind: String = data.skill_slots[index]
 	if kind == "" or data.skill_lv[kind] == 0 or skill_wait[kind] > 0:
-		return
-	var slime = player.nearest(slimes)
-	if slime == null or data.mp < 10:
-		hud.log_box.text = "No target" if slime == null else "Not enough MP"
-		return
+		return false
+	var m = player.nearest(monsters)
+	if m == null or data.mp < 10:
+		hud.log_box.text = "No target" if m == null else "Not enough MP"
+		return false
 	skill_wait[kind] = 1.0
+	for i in 6:
+		if data.skill_slots[i] == kind:
+			hud.cool(hud.skill_buttons[i], 1.0)
 	data.mp -= 10
-	player.swing(slime)
+	player.swing(m)
 	_float(player.position + Vector2(0, -16), data.SKILLS[kind], Color("7ec8ff"))
-	_strike(slime, data.skill_damage(kind))
+	_strike(m, kind)
+	return true
 
-func _strike(slime: Node2D, damage: int) -> void:
+func _strike(m: Node2D, kind: String) -> void:
 	if hud.auto_enabled and not auto_on:
 		auto_on = true
 		anchor = player.position
-	slime.hit(damage)
-	_float(slime.position, str(damage), Color.WHITE)
-	var gain := 1
-	if slime.hp == 0:
-		gain += 5
-		if data.add_item("Slime Gel", "material"):
-			hud.log_box.text = "Got Slime Gel"
-		else:
-			hud.log_box.text = "Bag is full"
+	var damage: int = data.damage_to(m, kind, _penalty(m, "dealt"))
+	m.hit(damage)
+	_float(m.position, str(damage), Color.WHITE)
+	var base: int = 1
+	if m.hp == 0:
+		base += m.bonus_exp
+		_loot(m)
+	var rate := _penalty(m, "exp")
+	var gain := 0 if rate == 0 else maxi(1, roundi(base * rate))
 	_float(player.position, "+%d EXP" % gain, Color("ffe27a"))
 	if data.gain_exp(gain):
 		hud.log_box.text = "Level up! Now level %d" % data.level
-	if gain > 1:
+	if m.hp == 0:
 		data.save()
 	hud.refresh()
 
-func _bitten() -> void:
-	var damage: int = data.damage_taken(10)
+func _loot(m: Node2D) -> void:
+	var got := []
+	var main_drop := "Slime Gel" if m.kind == "slime" else "Wolf Fang"
+	for drop in [[main_drop, "material", 1.0], ["HP Potion", "potion", 0.2], ["MP Potion", "potion", 0.15]]:
+		var count := 0
+		for i in (3 if m.leader else 1):
+			if randf() < drop[2] * _penalty(m, "drop"):
+				count += 1
+		if count > 0 and data.add_item(drop[0], drop[1], count):
+			got.append("%s x%d" % [drop[0].replace(" Potion", ""), count])
+	if not got.is_empty():
+		hud.log_box.text = ", ".join(got)
+
+func _bitten(m: Node2D) -> void:
+	var damage: int = data.damage_taken(m.damage, _penalty(m, "taken"))
 	data.hp -= damage
 	_float(player.position, "-%d" % damage, Color("ff6b63"))
 	if data.hp <= 0:
 		data.hp = data.max_hp()
 		data.mp = 100
-		if in_field:
-			_travel()
+		_travel("village", Vector2(320, 180))
 		hud.log_box.text = "You fell. Back in the village"
 	hud.refresh()
 
 func _drink(name: String) -> void:
 	var is_hp := name == "HP Potion"
-	if name == "" or (data.hp >= data.max_hp() if is_hp else data.mp >= 100):
+	if name == "" or potion_wait[name] > 0 or (data.hp >= data.max_hp() if is_hp else data.mp >= 100):
 		return
 	if not data.use_item(name):
 		hud.log_box.text = "No %s left" % name
 		return
+	potion_wait[name] = 2.0
+	for i in 2:
+		if data.potion_slots[i] == name:
+			hud.cool(hud.potion_buttons[i], 2.0)
 	if is_hp:
 		data.hp = mini(data.hp + 30, data.max_hp())
 	else:
@@ -128,11 +168,11 @@ func _auto() -> void:
 	if auto_on and data.mp < data.mp_at:
 		_drink("MP Potion")
 	var best = null
-	if auto_on and in_field and hud.stick.dir == Vector2.ZERO:
-		for s in slimes:
-			if s.alive() and s.position.distance_to(anchor) < 400:
-				if best == null or player.position.distance_to(s.position) < player.position.distance_to(best.position):
-					best = s
+	if auto_on and map != "village" and hud.stick.dir == Vector2.ZERO:
+		for m in monsters:
+			if m.alive() and m.position.distance_to(anchor) < 400:
+				if best == null or player.position.distance_to(m.position) < player.position.distance_to(best.position):
+					best = m
 	var walking: bool = best != null and player.position.distance_to(best.position) > 50
 	if walking:
 		player.target = best.position
@@ -140,41 +180,51 @@ func _auto() -> void:
 		player.target = Vector2.INF
 	player.auto_moving = walking
 	if best != null and not walking:
+		for i in 6:
+			if data.mp >= 10 and _skill(i):
+				return
 		_attack()
 
 func _process(delta: float) -> void:
-	for k in skill_wait:
-		skill_wait[k] -= delta
+	for waits in [skill_wait, potion_wait]:
+		for k in waits:
+			waits[k] -= delta
 	_auto()
-	var portal := FIELD_PORTAL if in_field else VILLAGE_PORTAL
-	if player.position.distance_to(portal) < 24:
-		_travel()
+	hud.talk.visible = map == "village" and hud.win == null and player.position.distance_to(NPC) < 70
+	for portal in PORTALS[map]:
+		if player.position.distance_to(portal) < 24:
+			_travel(PORTALS[map][portal][0], PORTALS[map][portal][1])
+			break
 
-func _travel() -> void:
-	in_field = not in_field
+func _travel(to: String, arrive: Vector2) -> void:
+	map = to
 	auto_on = false
-	for s in slimes:
-		s.active = in_field
-		s.visible = s.alive()
-		s.position = s.home
-	# Arrive a little away from the return portal so you do not bounce back.
-	player.position = Vector2(440 if in_field else -20, 180)
+	for m in monsters:
+		m.active = m.kind == map
+		m.visible = m.alive()
+		m.position = m.home
+	player.position = arrive
 	player.target = Vector2.INF
 	player.auto_moving = false
-	hud.place.text = "Slime Field" if in_field else "Fox Village"
-	hud.log_box.text = "Entered " + hud.place.text
+	hud.place.text = NAMES[map]
+	hud.log_box.text = "Entered " + NAMES[map]
 	data.save()
 	queue_redraw()
 
 func _draw() -> void:
-	if in_field:
-		_draw_field()
-	else:
+	if map == "village":
 		_draw_village()
-	var portal := FIELD_PORTAL if in_field else VILLAGE_PORTAL
-	draw_circle(portal, 24, Color("8a5a9e"))
-	draw_circle(portal, 14, Color("c9a0e0"))
-	draw_string(ThemeDB.fallback_font, portal + Vector2(-30, -30), "Village" if in_field else "Exit", HORIZONTAL_ALIGNMENT_CENTER, 60, 11)
+		draw_circle(NPC, 12, Color("f2c9a0"))
+		draw_rect(Rect2(NPC + Vector2(-11, 10), Vector2(22, 22)), Color("9c763a"))
+		draw_string(ThemeDB.fallback_font, NPC + Vector2(-30, -18), "Shop", HORIZONTAL_ALIGNMENT_CENTER, 60, 11)
+	else:
+		_draw_field()
+		if map == "wolf":
+			draw_rect(Rect2(-600, -300, 1840, 960), Color(0, 0, 0.15, 0.3))
+	for portal in PORTALS[map]:
+		draw_circle(portal, 24, Color("8a5a9e"))
+		draw_circle(portal, 14, Color("c9a0e0"))
+		draw_string(ThemeDB.fallback_font, portal + Vector2(-45, -30), NAMES[PORTALS[map][portal][0]], HORIZONTAL_ALIGNMENT_CENTER, 90, 11)
 
 func _draw_field() -> void:
 	draw_rect(Rect2(-600, -300, 1840, 960), Color("6f9e55"))

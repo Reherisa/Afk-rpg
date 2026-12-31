@@ -1,6 +1,6 @@
 extends CanvasLayer
 
-const VERSION := "0.0.5"
+const VERSION := "0.0.6"
 const DARK := Color("2b2420")
 const RED := Color("b83a36")
 const BLUE := Color("2f62b0")
@@ -13,6 +13,8 @@ var buttons: Array[Button] = []
 var log_box: Button
 var inv_button: Button
 var atk: Button
+var talk: Button
+var amount := 1
 var skill_buttons: Array[Button] = []
 var potion_buttons: Array[Button] = []
 var data
@@ -36,6 +38,9 @@ func _ready() -> void:
 	_text(self, "v" + VERSION, 0, 0, 40, 14)
 	_anchor(get_child(-1), 168, 344, 0, 1)
 	log_box = _hud(220, 8, 200, 30, "Message log", 0.5, 0)
+	talk = _hud(270, 44, 100, 30, "Talk", 0.5, 0, GREEN)
+	talk.pressed.connect(_shop)
+	talk.hide()
 	# Minimap
 	_hud(542, 8, 90, 68, "", 1, 0).pressed.connect(_popup.bind("Map"))
 	for r in [Rect2(548, 40, 78, 4), Rect2(585, 14, 4, 56), Rect2(584, 39, 6, 6)]:
@@ -130,7 +135,9 @@ func _popup(title: String) -> void:
 	elif title == "Quests":
 		_text(body, "Tutorial: move and attack", 10, 80, 280, 40)
 	else:
-		_text(body, "Title screen is not designed yet.", 10, 80, 280, 40)
+		_btn(body, 80, 90, 140, 36, "Go to title").pressed.connect(func():
+			data.save()
+			get_tree().reload_current_scene())
 
 func _slider(parent: Control, kind: String, y: float) -> void:
 	var label := _text(parent, "Drink %s potion below 50%%" % kind, 40, y, 220, 16)
@@ -155,7 +162,7 @@ func _inventory() -> void:
 	_window("Inventory")
 	inv_button.hide()
 	_text(win, "Moon Jade 0", 130, 4, 90, 24)
-	_text(win, "Gold 100", 240, 4, 70, 24)
+	_text(win, "Gold %d" % data.gold, 240, 4, 70, 24)
 	var tabs := ["Equip", "Attr", "Bag", "Skills", "Tree"]
 	tab_buttons = []
 	for i in tabs.size():
@@ -199,7 +206,7 @@ func _equipment() -> void:
 			b.pressed.connect(func(): log_box.text = "%s: +%d Base" % [data.weapon, data.WEAPONS[data.weapon].base])
 	_btn(page, 48, 0, 88, 118, "Warrior")
 	var s: Dictionary = data.stats
-	var left := _text(page, "Phys %.1f\nMagic %.1f\nDefense %d\nBase %.1f" % [data.physical(), data.magic(), data.DEFENSE, data.base_damage()], 0, 122, 104, 60)
+	var left := _text(page, "Phys %.1f\nMagic %.1f\nDef / M.Def %d\nBase %.1f" % [data.physical(), data.magic(), data.defense(), data.base_damage()], 0, 122, 104, 60)
 	var right := _text(page, "STR %d\nINT %d\nVIT %d\nDEX %d\nAGI %d" % [s.STR, s.INT, s.VIT, s.DEX, s.AGI], 108, 122, 76, 60)
 	for l in [left, right]:
 		l.add_theme_font_size_override("font_size", 8)
@@ -213,7 +220,7 @@ func _skills() -> void:
 		var y := row * 92
 		var lv: int = data.skill_lv[kind]
 		var detail := "locked" if lv == 0 else "+%d, +%d%%, hits %d" % [data.skill_flat(kind), data.skill_pct(kind), data.skill_damage(kind)]
-		_text(page, "%s  Lv %d/10\n%s" % [data.SKILLS[kind], lv, detail], 0, y, 230, 36)
+		_text(page, "%s  Lv %d/10\n%s\n%s hit, 10 MP, 1s cooldown" % [data.SKILLS[kind], lv, detail, "Physical" if kind == "phys" else "Magic"], 0, y - 2, 240, 42)
 		if data.skill_points() > 0 and lv < 10:
 			_btn(page, 250, y + 4, 44, 28, "+1", GREEN).pressed.connect(func():
 				data.skill_lv[kind] += 1
@@ -249,13 +256,14 @@ func _bag() -> void:
 		var slot := _btn(page, i % 7 * 26, (i / 7) * 26, 24, 24, "")
 		if i < data.items.size():
 			var it: Dictionary = data.items[i]
-			var short: String = {"HP Potion": "HP", "MP Potion": "MP", "Sword A": "SwA", "Sword B": "SwB", "Wooden Sword": "WS", "Slime Gel": "Gel"}.get(it.name, "?")
+			var short: String = {"HP Potion": "HP", "MP Potion": "MP", "Sword A": "SwA", "Sword B": "SwB", "Wooden Sword": "WS", "Slime Gel": "Gel", "Wolf Fang": "Fang"}.get(it.name, "?")
 			slot.text = short
 			slot.add_theme_font_size_override("font_size", 7)
 			slot.pressed.connect(_select.bind(it, info, actions))
 
 func _select(it: Dictionary, info: Label, actions: Control) -> void:
-	info.text = "%s\n%s\n%d/%d" % [it.name, it.type, it.count, data.STACK[it.type]]
+	var about: String = {"HP Potion": "Restores 30 HP\n2s cooldown", "MP Potion": "Restores 30 MP\n2s cooldown", "Slime Gel": "Sell for 2 gold", "Wolf Fang": "Sell for 6 gold", "Wooden Sword": "+10 Base", "Sword A": "+100 Phys, +10%\n+10 Base", "Sword B": "+100 Magic, +10%\n+10 Base"}.get(it.name, "")
+	info.text = "%s (%d/%d)\n%s\n%s" % [it.name, it.count, data.STACK[it.type], it.type, about]
 	for c in actions.get_children():
 		c.hide()
 		c.queue_free()
@@ -339,6 +347,49 @@ func _bar(y: float, text: String, color: Color) -> void:
 	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_add(self, r, 14, y, 138, 16)
 	bars.append([r, _text(self, text, 14, y, 138, 16)])
+
+func cool(button: Button, seconds: float) -> void:
+	var c = button.get_node_or_null("Cool")
+	if c == null:
+		c = preload("res://cooldown.gd").new()
+		c.name = "Cool"
+		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		button.add_child(c)
+		c.size = button.size
+	c.left = seconds
+	c.total = seconds
+
+func _shop() -> void:
+	_window("Shop")
+	_text(win, "Gold %d" % data.gold, 100, 4, 100, 24)
+	var i := 0
+	for n in [1, 10, 100, 1000]:
+		_btn(win, 8 + i * 90, 32, 84, 24, "All" if n == 1000 else "x%d" % n, GOLD if amount == n else DARK).pressed.connect(func():
+			amount = n
+			_shop.call_deferred())
+		i += 1
+	var rows := [["Buy HP Potion", "HP Potion", -5], ["Buy MP Potion", "MP Potion", -5], ["Sell Slime Gel", "Slime Gel", 2], ["Sell Wolf Fang", "Wolf Fang", 6], ["Sell Sword A", "Sword A", 50], ["Sell Sword B", "Sword B", 50], ["Sell Wooden Sword", "Wooden Sword", 50]]
+	for r in rows.size():
+		var row: Array = rows[r]
+		var b := _btn(win, 8 + (r % 2) * 180, 62 + (r / 2) * 38, 174, 34, "%s (%dg)\nHave %d" % [row[0], absi(row[2]), data.count_of(row[1])])
+		b.pressed.connect(func():
+			if row[2] == 50 and not b.text.begins_with("Sure"):
+				b.text = "Sure? Tap again"
+			else:
+				_trade(row[1], row[2]))
+
+func _trade(item: String, price: int) -> void:
+	if price < 0:
+		var n := mini(amount, mini(data.gold / -price, 1000 - data.count_of(item)))
+		if n > 0 and data.add_item(item, "potion", n):
+			data.gold += n * price
+	else:
+		for k in mini(amount, data.count_of(item)):
+			data.use_item(item)
+			data.gold += price
+	data.save()
+	refresh()
+	_shop.call_deferred()
 
 func refresh() -> void:
 	for i in 6:
