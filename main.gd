@@ -137,14 +137,14 @@ func _bitten(m: Node2D) -> void:
 	_float(player.position, "-%d" % damage, Color("ff6b63"))
 	if data.hp <= 0:
 		data.hp = data.max_hp()
-		data.mp = 100
+		data.mp = data.max_mp()
 		_travel("village", Vector2(320, 180))
 		hud.log_box.text = "You fell. Back in the village"
 	hud.refresh()
 
 func _drink(name: String) -> void:
 	var is_hp := name == "HP Potion"
-	if name == "" or potion_wait[name] > 0 or (data.hp >= data.max_hp() if is_hp else data.mp >= 100):
+	if name == "" or potion_wait[name] > 0 or (data.hp >= data.max_hp() if is_hp else data.mp >= data.max_mp()):
 		return
 	if not data.use_item(name):
 		hud.log_box.text = "No %s left" % name
@@ -156,17 +156,26 @@ func _drink(name: String) -> void:
 	if is_hp:
 		data.hp = mini(data.hp + 30, data.max_hp())
 	else:
-		data.mp = mini(data.mp + 30, 100)
+		data.mp = mini(data.mp + 30, data.max_mp())
 	_float(player.position, "+30 " + name.left(2), Color("7dff8a"))
 	data.save()
 	hud.refresh()
 
 func _auto() -> void:
+	# Moving by hand stops auto until you hit a monster again.
+	var manual: bool = hud.stick.dir != Vector2.ZERO or player.tapped or Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down") != Vector2.ZERO
+	if manual:
+		if not player.tapped:
+			player.target = Vector2.INF
+		player.tapped = false
+		player.auto_moving = false
+		auto_on = false
+		return
 	if not hud.auto_enabled:
 		auto_on = false
 	if auto_on and data.hp * 100 < data.potion_at * data.max_hp():
 		_drink("HP Potion")
-	if auto_on and data.mp < data.mp_at:
+	if auto_on and data.mp * 100 < data.mp_at * data.max_mp():
 		_drink("MP Potion")
 	var best = null
 	if auto_on and map != "village" and hud.stick.dir == Vector2.ZERO:

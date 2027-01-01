@@ -5,9 +5,10 @@ const SPEED := 150.0
 var bounds: Rect2
 var stick: Control
 var data
+var tapped := false
 var row := 0 # 0 front, 1 back, 2 side
 var walk := 0.0
-const SHEETS := {"": preload("res://hero_plain.png"), "red": preload("res://hero_red.png"), "blue": preload("res://hero_blue.png")}
+const SHEETS := {"": preload("res://sprites/hero_plain.png"), "red": preload("res://sprites/hero_red.png"), "blue": preload("res://sprites/hero_blue.png")}
 var target := Vector2.INF
 var facing := 1.0
 var slash := 0.0
@@ -43,6 +44,7 @@ func swing(target) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not stick.visible and event is InputEventMouseButton and event.pressed:
+		tapped = true
 		target = get_global_mouse_position().clamp(bounds.position, bounds.end)
 
 func _ready() -> void:
@@ -86,13 +88,16 @@ func _move(delta: float) -> void:
 			step *= 0.707
 		position = Vector2(move_toward(position.x, target.x, step), move_toward(position.y, target.y, step))
 func _draw() -> void:
-	var look: String = data.ARMORS.get(data.armor, "")
+	var look: String = data.look()
 	var side := row == 2 or slash > 0
-	var frame := int(walk) % 4 if walk > 0 else (1 if side else 0)
+	var line := 2 if side else row
+	var frame := int(walk) % 4 if walk > 0 else line
+	if walk == 0:
+		line = 3
 	draw_set_transform(Vector2(0, 18), 0, Vector2(1, 0.4))
 	draw_circle(Vector2.ZERO, 16, Color(0, 0, 0, 0.25))
 	draw_set_transform(Vector2.ZERO, 0, Vector2(facing if side else 1.0, 1))
-	draw_texture_rect_region(SHEETS[look], Rect2(-27.6, -51.3, 55.2, 73.6), Rect2(frame * 48, (2 if side else row) * 64, 48, 64))
+	draw_texture_rect_region(SHEETS[look], Rect2(-27.6, -51.3, 55.2, 73.6), Rect2(frame * 48, line * 64, 48, 64))
 	draw_set_transform(Vector2.ZERO)
 	if slash > 0:
 		# Sword swings from up to down on the side you face.

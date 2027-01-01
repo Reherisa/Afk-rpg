@@ -1,6 +1,6 @@
 extends CanvasLayer
 
-const VERSION := "0.0.7"
+const VERSION := "0.0.8"
 const DARK := Color("2b2420")
 const RED := Color("b83a36")
 const BLUE := Color("2f62b0")
@@ -197,11 +197,11 @@ func _tab(index: int) -> void:
 		_btn(page, 155, 118, 90, 36, "Power Strike\nLv %d" % data.skill_lv.phys, GOLD)
 
 func _equipment() -> void:
-	var slots := ["Sword", "Head", "Armor", "Robe", "Pants", "Gloves", "Boots", "L Ring", "R Ring", "Neck", "Cape"]
+	var slots: Array = data.SLOTS
 	for i in slots.size():
-		var worn: String = data.weapon if i == 0 else (data.armor if i == 2 else "")
-		var label: String = slots[i] if worn == "" else worn.replace("Wooden ", "W. ").replace("Armor ", "Armor\u00a0")
-		var b := _btn(page, 0 if i < 6 else 140, (i if i < 6 else i - 6) * 20, 44, 19, label, DARK if worn == "" else GOLD)
+		var worn: String = data.weapon if i == 0 else data.gear.get(slots[i], "")
+		var label: String = slots[i] if worn == "" else worn.replace("Wooden ", "W. ").replace("Necklace", "Neck").replace("Helmet", "Helm")
+		var b := _btn(page, 0 if i < 5 else 140, (i % 5) * 22, 44, 21, label, DARK if worn == "" else GOLD)
 		b.add_theme_font_size_override("font_size", 8)
 		b.pressed.connect(func():
 			if worn == "":
@@ -210,8 +210,8 @@ func _equipment() -> void:
 				_popup_item(worn))
 	_btn(page, 48, 0, 88, 118, "")
 	var art := AtlasTexture.new()
-	art.atlas = load("res://hero_%s.png" % data.ARMORS.get(data.armor, "plain"))
-	art.region = Rect2(0, 0, 48, 64)
+	art.atlas = load("res://sprites/hero_%s.png" % ("plain" if data.look() == "" else data.look()))
+	art.region = Rect2(0, 192, 48, 64)
 	var preview := TextureRect.new()
 	preview.texture = art
 	preview.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
@@ -219,8 +219,10 @@ func _equipment() -> void:
 	preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_add(page, preview, 48, 4, 88, 110)
-	var s: Dictionary = data.stats
-	var left := _text(page, "Phys %.1f\nMagic %.1f\nDef / M.Def %d\nBase %.1f" % [data.physical(), data.magic(), data.defense(), data.base_damage()], 0, 122, 104, 60)
+	var s := {}
+	for k in data.stats:
+		s[k] = data.stat(k)
+	var left := _text(page, "Phys %.1f\nMagic %.1f\nDef %d  MDef %d\nBase %.1f" % [data.physical(), data.magic(), data.defense(), data.magic_defense(), data.base_damage()], 0, 122, 104, 60)
 	var right := _text(page, "STR %d  INT %d\nVIT %d  DEX %d\nAGI %d" % [s.STR, s.INT, s.VIT, s.DEX, s.AGI], 108, 122, 76, 60)
 	for l in [left, right]:
 		l.add_theme_font_size_override("font_size", 8)
@@ -252,15 +254,12 @@ func _changed(tab: int) -> void:
 	refresh()
 	_tab.call_deferred(tab)
 
-func _about(name: String) -> String:
-	return {"Wooden Sword": "+10 Base Damage", "Sword A": "+10 Base Damage\n+100 Physical, +10%", "Sword B": "+10 Base Damage\n+100 Magic, +10%", "Armor A": "Physical armor (red)\nNo stats yet", "Armor B": "Magic armor (blue)\nNo stats yet"}.get(name, "")
-
 func _popup_item(name: String) -> void:
 	var box := Panel.new()
 	box.add_theme_stylebox_override("panel", _style(Color("3a302a"), 6))
 	_add(page, box, 52, 8, 200, 166)
-	var type := "Armor" if data.ARMORS.has(name) else "Weapon"
-	_text(box, "%s\n%s - Level %d\n\n%s" % [name, type, data.req_level(name), _about(name)], 8, 8, 184, 110)
+	var type: String = data.PIECES[name][0] if data.PIECES.has(name) else "Sword"
+	_text(box, "%s\n%s - Level %d\n\n%s" % [name, type, data.req_level(name), data.describe(name)], 8, 8, 184, 110)
 	_btn(box, 170, 4, 26, 22, "X", RED).pressed.connect(func(): _tab.call_deferred(0))
 	if name != "Wooden Sword":
 		_btn(box, 50, 128, 100, 30, "Unequip", GREEN).pressed.connect(func():
@@ -285,13 +284,15 @@ func _bag() -> void:
 		var slot := _btn(page, i % 7 * 26, (i / 7) * 26, 24, 24, "")
 		if i < data.items.size():
 			var it: Dictionary = data.items[i]
-			var short: String = {"HP Potion": "HP", "MP Potion": "MP", "Sword A": "SwA", "Sword B": "SwB", "Wooden Sword": "WS", "Slime Gel": "Gel", "Wolf Fang": "Fang", "Armor A": "ArA", "Armor B": "ArB"}.get(it.name, "?")
+			var short: String = {"HP Potion": "HP", "MP Potion": "MP", "Sword A": "SwA", "Sword B": "SwB", "Wooden Sword": "WS", "Slime Gel": "Gel", "Wolf Fang": "Fang", "Armor A": "ArA", "Armor B": "ArB"}.get(it.name, it.name.left(2) + it.name.right(1))
 			slot.text = short
 			slot.add_theme_font_size_override("font_size", 7)
 			slot.pressed.connect(_select.bind(it, info, actions))
 
 func _select(it: Dictionary, info: Label, actions: Control) -> void:
-	var about: String = {"HP Potion": "Restores 30 HP\n2s cooldown", "MP Potion": "Restores 30 MP\n2s cooldown", "Slime Gel": "Sell for 2 gold", "Wolf Fang": "Sell for 6 gold", "Wooden Sword": "+10 Base", "Sword A": "+100 Phys, +10%\n+10 Base", "Sword B": "+100 Magic, +10%\n+10 Base", "Armor A": "Red look\nNo stats yet", "Armor B": "Blue look\nNo stats yet"}.get(it.name, "")
+	var about: String = {"HP Potion": "Restores 30 HP\n2s cooldown", "MP Potion": "Restores 30 MP\n2s cooldown", "Slime Gel": "Sell for 2 gold", "Wolf Fang": "Sell for 6 gold"}.get(it.name, "")
+	if it.type == "equipment":
+		about = data.describe(it.name)
 	info.text = "%s (%d/%d)\n%s\n%s" % [it.name, it.count, data.STACK[it.type], it.type, about]
 	for c in actions.get_children():
 		c.hide()
@@ -427,8 +428,8 @@ func refresh() -> void:
 	for i in 2:
 		var item: String = data.potion_slots[i]
 		potion_buttons[i].text = "P%d" % (i + 1) if item == "" else "%s\n%d" % [item.left(2), data.count_of(item)]
-	bars[1][0].size.x = 138.0 * data.mp / 100
-	bars[1][1].text = "MP %d/100" % data.mp
+	bars[1][0].size.x = 138.0 * data.mp / data.max_mp()
+	bars[1][1].text = "MP %d/%d" % [data.mp, data.max_mp()]
 	bars[0][0].size.x = 138.0 * data.hp / data.max_hp()
 	bars[0][1].text = "HP %d/%d" % [data.hp, data.max_hp()]
 	var percent := minf(100.0 * data.exp / data.exp_needed(), 99.9)
