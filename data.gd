@@ -15,6 +15,66 @@ var potion_slots := ["", ""]
 var skill_slots := ["", "", "", "", "", ""] # "phys" or "magic"
 var skill_lv := {"phys": 0, "magic": 0}
 var gifted := false
+var job := "Warrior"
+var new_job := "Warrior" # used only for a new save
+var upgrades := {} # item name -> +level
+var slots_b := ["", "", "", "", "", ""]
+var bank := "A"
+var quest := 0
+var qcount := 0
+const MAX_UP := 12
+# text, event, needed, gold, exp
+const QUESTS := [["Go to Slime Field", "enter", 1, 50, 20], ["Defeat 5 slimes", "slime", 5, 100, 60], ["Upgrade an item", "upgrade", 1, 100, 60], ["Defeat 10 wolves", "wolf", 10, 300, 200], ["Defeat a pack leader", "leader", 1, 500, 300]]
+
+func event(kind: String) -> void:
+	if quest < QUESTS.size() and QUESTS[quest][1] == kind:
+		qcount = mini(qcount + 1, QUESTS[quest][2])
+
+func quest_text() -> String:
+	if quest >= QUESTS.size():
+		return "All quests done"
+	return "%s\n%d/%d" % [QUESTS[quest][0], qcount, QUESTS[quest][2]]
+
+func claim() -> bool:
+	if quest >= QUESTS.size() or qcount < QUESTS[quest][2]:
+		return false
+	gold += QUESTS[quest][3]
+	gain_exp(QUESTS[quest][4])
+	quest += 1
+	qcount = 0
+	return true
+
+# Each + level adds 10% of the item's own stats.
+func mult(name: String) -> float:
+	return 1.0 + 0.1 * upgrades.get(name, 0)
+
+func weapon_value(key: String) -> float:
+	return WEAPONS[weapon][key] * mult(weapon)
+
+# gold, material, amount for the next + level
+func upgrade_cost(name: String) -> Array:
+	var n: int = upgrades.get(name, 0) + 1
+	return [50 * n, "Slime Gel", 5 * n] if n <= 6 else [50 * n, "Wolf Fang", 3 * (n - 6)]
+
+func upgrade(name: String) -> bool:
+	var c := upgrade_cost(name)
+	if upgrades.get(name, 0) >= MAX_UP or gold < c[0] or count_of(c[1]) < c[2]:
+		return false
+	gold -= c[0]
+	for i in c[2]:
+		use_item(c[1])
+	upgrades[name] = upgrades.get(name, 0) + 1
+	event("upgrade")
+	return true
+
+func main_stat() -> String:
+	return "INT" if job == "Mage" else "STR"
+
+func basic_weapon() -> String:
+	return "Wooden Staff" if job == "Mage" else "Wooden Sword"
+
+func sheet() -> String:
+	return ("mage_" if job == "Mage" else "hero_") + ("plain" if look() == "" else look())
 var items := [] # {name, type, count}
 var potion_at := 50
 var hp := 100
@@ -28,6 +88,9 @@ const WEAPONS := {
 	"Wooden Sword": {"level": 1, "base": 10.0, "phys": 0.0, "magic": 0.0, "phys_pct": 0.0, "magic_pct": 0.0},
 	"Sword A": {"level": 5, "base": 10.0, "phys": 100.0, "magic": 0.0, "phys_pct": 0.10, "magic_pct": 0.0},
 	"Sword B": {"level": 5, "base": 10.0, "phys": 0.0, "magic": 100.0, "phys_pct": 0.0, "magic_pct": 0.10},
+	"Wooden Staff": {"level": 1, "base": 10.0, "phys": 0.0, "magic": 0.0, "phys_pct": 0.0, "magic_pct": 0.0},
+	"Staff A": {"level": 5, "base": 10.0, "phys": 100.0, "magic": 0.0, "phys_pct": 0.10, "magic_pct": 0.0},
+	"Staff B": {"level": 5, "base": 10.0, "phys": 0.0, "magic": 100.0, "phys_pct": 0.0, "magic_pct": 0.10},
 }
 const ARMORS := {"Armor A": "red", "Armor B": "blue"} # name -> sprite
 var armor := ""
@@ -50,7 +113,7 @@ const PIECES := {
 func extra(key: String) -> float:
 	var total := 0.0
 	for slot in gear:
-		total += PIECES[gear[slot]][1].get(key, 0)
+		total += PIECES[gear[slot]][1].get(key, 0) * mult(gear[slot])
 	return total
 
 # A stat including ring bonuses.
@@ -70,33 +133,33 @@ func describe(name: String) -> String:
 	var labels := {"base": "Base", "phys": "Physical", "magic": "Magic", "phys_pct": "Physical %", "magic_pct": "Magic %", "def": "Def", "mdef": "M.Def", "hp": "HP", "mp": "MP"}
 	for k in values:
 		if k != "level" and values[k] != 0:
-			var v: float = values[k] * (100 if k.ends_with("pct") else 1)
+			var v: float = values[k] * mult(name) * (100 if k.ends_with("pct") else 1)
 			parts.append("+%d %s" % [roundi(v), labels.get(k, k)])
 	var text := ""
 	for i in parts.size():
 		text += parts[i] + (", " if i % 2 == 0 and i < parts.size() - 1 else "\n")
 	return text.strip_edges()
-const SKILLS := {"phys": "Power Strike", "magic": "Arcane Bolt"}
+var SKILLS := {"phys": "Power Strike", "magic": "Arcane Bolt"}
 
 # Character 10 + weapon base, plus 0.1 for each STR above the starting 10.
 func base_damage() -> float:
-	return 10.0 + WEAPONS[weapon].base + 0.1 * (stat("STR") - 10)
+	return 10.0 + weapon_value("base") + 0.1 * (stat(main_stat()) - 10)
 
 func bonus() -> float:
-	return 0.005 * stat("STR")
+	return 0.005 * stat(main_stat())
 
 func phys_bonus() -> float:
-	return bonus() + WEAPONS[weapon].phys_pct + extra("phys_pct")
+	return bonus() + weapon_value("phys_pct") + extra("phys_pct")
 
 func magic_bonus() -> float:
-	return bonus() + WEAPONS[weapon].magic_pct + extra("magic_pct")
+	return bonus() + weapon_value("magic_pct") + extra("magic_pct")
 
 # 1 Base Damage = 37.5 physical and 37.5 magic.
 func physical() -> float:
-	return (37.5 * base_damage() + 10.0 * stat("STR") + WEAPONS[weapon].phys + extra("phys")) * (1.0 + phys_bonus())
+	return (37.5 * base_damage() + 10.0 * stat(main_stat()) + weapon_value("phys") + extra("phys")) * (1.0 + phys_bonus())
 
 func magic() -> float:
-	return (37.5 * base_damage() + 10.0 * stat("STR") + WEAPONS[weapon].magic + extra("magic")) * (1.0 + magic_bonus())
+	return (37.5 * base_damage() + 10.0 * stat(main_stat()) + weapon_value("magic") + extra("magic")) * (1.0 + magic_bonus())
 
 # One point at level 5 and each level after.
 func skill_points() -> int:
@@ -152,11 +215,11 @@ func unequip(name: String) -> void:
 	if PIECES.has(name):
 		if add_item(name, "equipment"):
 			gear.erase(PIECES[name][0])
-	elif name != "Wooden Sword":
-		if count_of("Wooden Sword") > 0:
-			equip("Wooden Sword")
+	elif name != basic_weapon():
+		if count_of(basic_weapon()) > 0:
+			equip(basic_weapon())
 		elif add_item(weapon, "equipment"):
-			weapon = "Wooden Sword"
+			weapon = basic_weapon()
 	hp = mini(hp, max_hp())
 	mp = mini(mp, max_mp())
 
@@ -166,8 +229,9 @@ func give_starter() -> void:
 	gifted = true
 	items.append({"name": "HP Potion", "type": "potion", "count": 50})
 	items.append({"name": "MP Potion", "type": "potion", "count": 50})
-	add_item("Sword A", "equipment")
-	add_item("Sword B", "equipment")
+	var kind := "Staff" if job == "Mage" else "Sword"
+	add_item(kind + " A", "equipment")
+	add_item(kind + " B", "equipment")
 
 func damage() -> int:
 	return roundi(physical() + magic())
@@ -219,7 +283,7 @@ func add_item(name: String, type: String, amount := 1) -> bool:
 	items.append({"name": name, "type": type, "count": mini(amount, STACK[type])})
 	return true
 
-const KEYS := ["level", "exp", "stats", "points", "items", "potion_at", "mp_at", "weapon", "potion_slots", "skill_slots", "skill_lv", "gifted", "gold", "armor", "gifted7", "gifted8", "gear"]
+const KEYS := ["level", "exp", "stats", "points", "items", "potion_at", "mp_at", "weapon", "potion_slots", "skill_slots", "skill_lv", "gifted", "gold", "armor", "gifted7", "gifted8", "gear", "job", "upgrades", "slots_b", "bank", "quest", "qcount"]
 
 func save() -> void:
 	var f := FileAccess.open(path, FileAccess.WRITE)
@@ -230,6 +294,9 @@ func save() -> void:
 		f.store_string(JSON.stringify(out))
 
 func load_game() -> void:
+	if not FileAccess.file_exists(path):
+		job = new_job
+		weapon = basic_weapon()
 	if FileAccess.file_exists(path):
 		var d = JSON.parse_string(FileAccess.get_file_as_string(path))
 		if d is Dictionary:
@@ -242,6 +309,10 @@ func load_game() -> void:
 			for k in skill_lv:
 				skill_lv[k] = int(skill_lv[k])
 			gold = int(gold)
+			quest = int(quest)
+			qcount = int(qcount)
+			for k in upgrades:
+				upgrades[k] = int(upgrades[k])
 			for it in items:
 				it.count = int(it.count)
 			hp = max_hp()
@@ -258,5 +329,7 @@ func load_game() -> void:
 		for piece in PIECES:
 			if not piece.begins_with("Armor"):
 				add_item(piece, "equipment")
+	if job == "Mage":
+		SKILLS = {"phys": "Force Wave", "magic": "Fireball"}
 	hp = max_hp()
 	mp = max_mp()

@@ -8,7 +8,10 @@ var data
 var tapped := false
 var row := 0 # 0 front, 1 back, 2 side
 var walk := 0.0
-const SHEETS := {"": preload("res://Sprites/hero_plain.png"), "red": preload("res://Sprites/hero_red.png"), "blue": preload("res://Sprites/hero_blue.png")}
+var sheet_name := ""
+var sheet: Texture2D
+var reach := 70.0
+var bolt := Vector2.ZERO
 var target := Vector2.INF
 var facing := 1.0
 var slash := 0.0
@@ -31,14 +34,16 @@ func attack(monsters: Array):
 func nearest(monsters: Array):
 	var best = null
 	for m in monsters:
-		if m.alive() and position.distance_to(m.position) <= REACH:
+		if m.alive() and position.distance_to(m.position) <= reach:
 			if best == null or position.distance_to(m.position) < position.distance_to(best.position):
 				best = m
 	return best
 
 func swing(target) -> void:
 	slash = SLASH_TIME
+	bolt = Vector2.ZERO
 	if target != null:
+		bolt = target.position - position
 		facing = 1.0 if target.position.x >= position.x else -1.0
 
 
@@ -88,7 +93,9 @@ func _move(delta: float) -> void:
 			step *= 0.707
 		position = Vector2(move_toward(position.x, target.x, step), move_toward(position.y, target.y, step))
 func _draw() -> void:
-	var look: String = data.look()
+	if sheet_name != data.sheet():
+		sheet_name = data.sheet()
+		sheet = load("res://Sprites/%s.png" % sheet_name)
 	var side := row == 2 or slash > 0
 	var line := 2 if side else row
 	var frame := int(walk) % 4 if walk > 0 else line
@@ -97,9 +104,12 @@ func _draw() -> void:
 	draw_set_transform(Vector2(0, 18), 0, Vector2(1, 0.4))
 	draw_circle(Vector2.ZERO, 16, Color(0, 0, 0, 0.25))
 	draw_set_transform(Vector2.ZERO, 0, Vector2(facing if side else 1.0, 1))
-	draw_texture_rect_region(SHEETS[look], Rect2(-27.6, -51.3, 55.2, 73.6), Rect2(frame * 48, line * 64, 48, 64))
+	draw_texture_rect_region(sheet, Rect2(-27.6, -51.3, 55.2, 73.6), Rect2(frame * 48, line * 64, 48, 64))
 	draw_set_transform(Vector2.ZERO)
-	if slash > 0:
+	if slash > 0 and data.job == "Mage":
+		if bolt != Vector2.ZERO:
+			draw_circle(bolt * (1.0 - slash / SLASH_TIME), 7, Color("ff9a3d"))
+	elif slash > 0:
 		# Sword swings from up to down on the side you face.
 		var angle := lerpf(-1.4, 1.4, 1.0 - slash / SLASH_TIME)
 		draw_set_transform(Vector2.ZERO, 0, Vector2(facing, 1))

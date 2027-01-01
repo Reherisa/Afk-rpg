@@ -38,11 +38,13 @@ func _show() -> void:
 					DirAccess.remove_absolute(path(i))
 					_show())
 		else:
-			_button(left, y, 360, "Slot %d: New character" % (i + 1)).pressed.connect(_play.bind(i))
+			_button(left, y, 175, "Slot %d: Warrior" % (i + 1)).pressed.connect(_play.bind(i))
+			_button(left + 185, y, 175, "Slot %d: Mage" % (i + 1)).pressed.connect(_play.bind(i, "Mage"))
 
-func _play(slot: int) -> void:
+func _play(slot: int, job := "Warrior") -> void:
 	ui.hide()
 	var game := preload("res://main.gd").new()
 	game.data.path = path(slot)
+	game.data.new_job = job
 	add_child(game)
 	game.data.save()

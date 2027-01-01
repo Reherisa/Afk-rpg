@@ -1,7 +1,7 @@
 extends Node2D
 
 const INK := Color("4a3326")
-const NPC := Vector2(400, 140)
+const NPCS := {"Shop": Vector2(400, 140), "Quest": Vector2(240, 140), "Smith": Vector2(400, 250), "Healer": Vector2(240, 250)}
 const NAMES := {"village": "Fox Village", "slime": "Slime Field", "wolf": "Wolf Forest"}
 # Portals per map: position -> [destination, arrival point]
 const PORTALS := {
@@ -14,6 +14,8 @@ const HIGH := {"dealt": [1, .95, .9, .8, .65, .5, .1], "taken": [1, 1.05, 1.1, 1
 const LOW := {"dealt": [1, 1.05, 1.1, 1.15, 1.2, 1.25, 1.5], "taken": [1, .95, .9, .85, .8, .75, .5], "exp": [1, .95, .85, .7, .5, .25, 0], "drop": [1, .95, .85, .7, .5, .25, .1]}
 
 var map := "village"
+var chosen: Node2D
+var near := ""
 var player: Node2D
 var hud: CanvasLayer
 var monsters := []
@@ -48,7 +50,11 @@ func _ready() -> void:
 			add_child(m)
 			pack.append(m)
 			monsters.append(m)
+	player.reach = 150.0 if data.job == "Mage" else 70.0
 	add_child(player)
+	hud.talk.pressed.connect(_talk)
+	hud.tgt.pressed.connect(_next_target)
+	hud.ab.pressed.connect(_swap_bank)
 	hud.atk.pressed.connect(_attack)
 	for i in 6:
 		hud.skill_buttons[i].pressed.connect(_skill.bind(i))
@@ -72,10 +78,43 @@ func _penalty(m: Node2D, what: String) -> float:
 	var gap: int = m.level - data.level
 	return (HIGH if gap > 0 else LOW)[what][mini(absi(gap), 6)]
 
+func _talk() -> void:
+	if near == "Healer":
+		data.hp = data.max_hp()
+		data.mp = data.max_mp()
+		hud.log_box.text = "Healed"
+		hud.refresh()
+	else:
+		hud.talk_to(near)
+
+func _next_target() -> void:
+	var list := monsters.filter(func(m): return m.alive() and player.position.distance_to(m.position) < 320)
+	list.sort_custom(func(a, b): return player.position.distance_to(a.position) < player.position.distance_to(b.position))
+	if list.is_empty():
+		hud.log_box.text = "No target"
+		return
+	chosen = list[(list.find(chosen) + 1) % list.size()]
+	hud.log_box.text = "Target: %s Lv%d" % [chosen.kind, chosen.level]
+	queue_redraw()
+
+func _swap_bank() -> void:
+	var other: Array = data.slots_b
+	data.slots_b = data.skill_slots
+	data.skill_slots = other
+	data.bank = "B" if data.bank == "A" else "A"
+	hud.log_box.text = "Skill set " + data.bank
+	data.save()
+	hud.refresh()
+
+func _pick():
+	if chosen != null and chosen.alive() and player.position.distance_to(chosen.position) <= player.reach:
+		return chosen
+	return player.nearest(monsters)
+
 func _attack() -> void:
 	if player.cooldown > 0:
 		return
-	var m = player.attack(monsters)
+	var m = player.attack([chosen] if chosen != null and _pick() == chosen else monsters)
 	hud.cool(hud.atk, 0.5)
 	if m != null:
 		_strike(m, "")
@@ -84,7 +123,7 @@ func _skill(index: int) -> bool:
 	var kind: String = data.skill_slots[index]
 	if kind == "" or data.skill_lv[kind] == 0 or skill_wait[kind] > 0:
 		return false
-	var m = player.nearest(monsters)
+	var m = _pick()
 	if m == null or data.mp < 10:
 		hud.log_box.text = "No target" if m == null else "Not enough MP"
 		return false
@@ -115,6 +154,9 @@ func _strike(m: Node2D, kind: String) -> void:
 	if data.gain_exp(gain):
 		hud.log_box.text = "Level up! Now level %d" % data.level
 	if m.hp == 0:
+		data.event(m.kind)
+		if m.leader:
+			data.event("leader")
 		data.save()
 	hud.refresh()
 
@@ -128,6 +170,10 @@ func _loot(m: Node2D) -> void:
 				count += 1
 		if count > 0 and data.add_item(drop[0], drop[1], count):
 			got.append("%s x%d" % [drop[0].replace(" Potion", ""), count])
+	if randf() < (0.15 if m.leader else 0.03) * _penalty(m, "drop"):
+		var piece: String = data.PIECES.keys().pick_random()
+		if data.add_item(piece, "equipment"):
+			got.append(piece)
 	if not got.is_empty():
 		hud.log_box.text = ", ".join(got)
 
@@ -180,10 +226,10 @@ func _auto() -> void:
 	var best = null
 	if auto_on and map != "village" and hud.stick.dir == Vector2.ZERO:
 		for m in monsters:
-			if m.alive() and m.position.distance_to(anchor) < 400:
-				if best == null or player.position.distance_to(m.position) < player.position.distance_to(best.position):
+			if m.alive() and m.position.distance_to(anchor) < 400 and best != chosen:
+				if m == chosen or best == null or player.position.distance_to(m.position) < player.position.distance_to(best.position):
 					best = m
-	var walking: bool = best != null and player.position.distance_to(best.position) > 50
+	var walking: bool = best != null and player.position.distance_to(best.position) > player.reach - 20
 	if walking:
 		player.target = best.position
 	elif player.auto_moving:
@@ -200,7 +246,14 @@ func _process(delta: float) -> void:
 		for k in waits:
 			waits[k] -= delta
 	_auto()
-	hud.talk.visible = map == "village" and hud.win == null and player.position.distance_to(NPC) < 70
+	near = ""
+	for n in NPCS:
+		if map == "village" and player.position.distance_to(NPCS[n]) < 50:
+			near = n
+	hud.talk.visible = near != "" and hud.win == null
+	hud.talk.text = "Talk: " + near
+	hud.quest_button.text = data.quest_text()
+	queue_redraw()
 	for portal in PORTALS[map]:
 		if player.position.distance_to(portal) < 24:
 			_travel(PORTALS[map][portal][0], PORTALS[map][portal][1])
@@ -209,6 +262,9 @@ func _process(delta: float) -> void:
 func _travel(to: String, arrive: Vector2) -> void:
 	map = to
 	auto_on = false
+	chosen = null
+	if to == "slime":
+		data.event("enter")
 	for m in monsters:
 		m.active = m.kind == map
 		m.visible = m.alive()
@@ -224,13 +280,18 @@ func _travel(to: String, arrive: Vector2) -> void:
 func _draw() -> void:
 	if map == "village":
 		_draw_village()
-		draw_circle(NPC, 12, Color("f2c9a0"))
-		draw_rect(Rect2(NPC + Vector2(-11, 10), Vector2(22, 22)), Color("9c763a"))
-		draw_string(ThemeDB.fallback_font, NPC + Vector2(-30, -18), "Shop", HORIZONTAL_ALIGNMENT_CENTER, 60, 11)
+		for n in NPCS:
+			var at: Vector2 = NPCS[n]
+			var color := Color({"Shop": "9c763a", "Quest": "3d7a52", "Smith": "6b6b75", "Healer": "d9d9e8"}[n])
+			draw_circle(at, 12, Color("f2c9a0"))
+			draw_rect(Rect2(at + Vector2(-11, 10), Vector2(22, 22)), color)
+			draw_string(ThemeDB.fallback_font, at + Vector2(-30, -18), n, HORIZONTAL_ALIGNMENT_CENTER, 60, 11)
 	else:
 		_draw_field()
 		if map == "wolf":
 			draw_rect(Rect2(-600, -300, 1840, 960), Color(0, 0, 0.15, 0.3))
+	if chosen != null and chosen.alive() and chosen.active:
+		draw_arc(chosen.position, 32, 0, TAU, 32, Color("ff3b30"), 3)
 	for portal in PORTALS[map]:
 		draw_circle(portal, 24, Color("8a5a9e"))
 		draw_circle(portal, 14, Color("c9a0e0"))

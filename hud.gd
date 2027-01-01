@@ -1,6 +1,6 @@
 extends CanvasLayer
 
-const VERSION := "0.0.8.1"
+const VERSION := "0.0.9"
 const DARK := Color("2b2420")
 const RED := Color("b83a36")
 const BLUE := Color("2f62b0")
@@ -14,6 +14,9 @@ var log_box: Button
 var inv_button: Button
 var atk: Button
 var talk: Button
+var tgt: Button
+var ab: Button
+var quest_button: Button
 var amount := 1
 var skill_buttons: Array[Button] = []
 var potion_buttons: Array[Button] = []
@@ -39,7 +42,6 @@ func _ready() -> void:
 	_anchor(get_child(-1), 168, 344, 0, 1)
 	log_box = _hud(220, 8, 200, 30, "Message log", 0.5, 0)
 	talk = _hud(270, 44, 100, 30, "Talk", 0.5, 0, GREEN)
-	talk.pressed.connect(_shop)
 	talk.hide()
 	# Minimap
 	_hud(542, 8, 90, 68, "", 1, 0).pressed.connect(_popup.bind("Map"))
@@ -50,7 +52,8 @@ func _ready() -> void:
 		_add(self, line, 0, 0, r.size.x, r.size.y)
 		_anchor(line, r.position.x, r.position.y, 1, 0)
 	place = _hud(542, 81, 90, 24, "Fox Village", 1, 0)
-	_hud(542, 110, 90, 34, "Quest: move\nand attack", 1, 0).pressed.connect(_popup.bind("Quests"))
+	quest_button = _hud(542, 110, 90, 34, "Quest", 1, 0)
+	quest_button.pressed.connect(_popup.bind("Quests"))
 	stick = preload("res://joystick.gd").new()
 	stick.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_add(self, stick, 0, 0, 110, 110)
@@ -62,8 +65,8 @@ func _ready() -> void:
 		potion_buttons.append(_hud(334 + i * 44, 312, 40, 40, "P%d" % (i + 1), 1, 1, GREEN))
 	atk = _hud(562, 282, 70, 70, "ATK", 1, 1, RED, 35)
 	atk.action_mode = BaseButton.ACTION_MODE_BUTTON_PRESS
-	_hud(576, 230, 44, 44, "A⇄B", 1, 1, BLUE, 22)
-	_hud(576, 180, 44, 44, "TGT", 1, 1, Color("8a5a9e"), 22)
+	ab = _hud(576, 230, 44, 44, "A⇄B", 1, 1, BLUE, 22)
+	tgt = _hud(576, 180, 44, 44, "TGT", 1, 1, Color("8a5a9e"), 22)
 	# Menu list, placed beside the Menu button so it covers no HUD
 	menu = Control.new()
 	menu.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -133,7 +136,7 @@ func _popup(title: String) -> void:
 		_btn(body, 30, 36, 115, 30, "Current area").pressed.connect(func(): info.text = "Fox Village (not designed yet)")
 		_btn(body, 155, 36, 115, 30, "World map").pressed.connect(func(): info.text = "World map (not designed yet)")
 	elif title == "Quests":
-		_text(body, "Tutorial: move and attack", 10, 80, 280, 40)
+		_text(body, data.quest_text() + "\n\nTalk to the Quest NPC to claim.", 10, 60, 280, 100)
 	else:
 		_btn(body, 80, 90, 140, 36, "Go to title").pressed.connect(func():
 			data.save()
@@ -189,12 +192,12 @@ func _tab(index: int) -> void:
 	elif index == 3:
 		_skills()
 	else:
-		var info := _text(page, "Warrior preview", 0, 160, 304, 20)
+		var info := _text(page, data.job, 0, 160, 304, 20)
 		for i in 6:
 			_btn(page, 39 + i % 3 * 76, (i / 3) * 28, 74, 26, CLASSES[i]).pressed.connect(func(): info.text = CLASSES[i] + " preview")
 		_btn(page, 112, 68, 80, 30, "Basic Attack", RED)
-		_btn(page, 59, 118, 90, 36, "Arcane Bolt\nLv %d" % data.skill_lv.magic, GOLD)
-		_btn(page, 155, 118, 90, 36, "Power Strike\nLv %d" % data.skill_lv.phys, GOLD)
+		_btn(page, 59, 118, 90, 36, "%s\nLv %d" % [data.SKILLS.magic, data.skill_lv.magic], GOLD)
+		_btn(page, 155, 118, 90, 36, "%s\nLv %d" % [data.SKILLS.phys, data.skill_lv.phys], GOLD)
 
 func _equipment() -> void:
 	var slots: Array = data.SLOTS
@@ -210,7 +213,7 @@ func _equipment() -> void:
 				_popup_item(worn))
 	_btn(page, 48, 0, 88, 118, "")
 	var art := AtlasTexture.new()
-	art.atlas = load("res://Sprites/hero_%s.png" % ("plain" if data.look() == "" else data.look()))
+	art.atlas = load("res://Sprites/%s.png" % data.sheet())
 	art.region = Rect2(0, 192, 48, 64)
 	var preview := TextureRect.new()
 	preview.texture = art
@@ -261,7 +264,7 @@ func _popup_item(name: String) -> void:
 	var type: String = data.PIECES[name][0] if data.PIECES.has(name) else "Sword"
 	_text(box, "%s\n%s - Level %d\n\n%s" % [name, type, data.req_level(name), data.describe(name)], 8, 8, 184, 110)
 	_btn(box, 170, 4, 26, 22, "X", RED).pressed.connect(func(): _tab.call_deferred(0))
-	if name != "Wooden Sword":
+	if name != data.basic_weapon():
 		_btn(box, 50, 128, 100, 30, "Unequip", GREEN).pressed.connect(func():
 			data.unequip(name)
 			_changed(0))
@@ -398,7 +401,10 @@ func _shop() -> void:
 			amount = n
 			_shop.call_deferred())
 		i += 1
-	var rows := [["Buy HP Potion", "HP Potion", -5], ["Buy MP Potion", "MP Potion", -5], ["Sell Slime Gel", "Slime Gel", 2], ["Sell Wolf Fang", "Wolf Fang", 6], ["Sell Sword A", "Sword A", 50], ["Sell Sword B", "Sword B", 50], ["Sell Wooden Sword", "Wooden Sword", 50]]
+	var rows := [["Buy HP Potion", "HP Potion", -5], ["Buy MP Potion", "MP Potion", -5], ["Sell Slime Gel", "Slime Gel", 2], ["Sell Wolf Fang", "Wolf Fang", 6], ["Sell Sword A", "Sword A", 50], ["Sell Sword B", "Sword B", 50], ["Sell " + data.basic_weapon(), data.basic_weapon(), 50]]
+	if data.job == "Mage":
+		for r in [4, 5]:
+			rows[r] = ["Sell Staff " + "AB"[r - 4], "Staff " + "AB"[r - 4], 50]
 	for r in rows.size():
 		var row: Array = rows[r]
 		var b := _btn(win, 8 + (r % 2) * 180, 62 + (r / 2) * 38, 174, 34, "%s (%dg)\nHave %d" % [row[0], absi(row[2]), data.count_of(row[1])])
@@ -424,7 +430,7 @@ func _trade(item: String, price: int) -> void:
 func refresh() -> void:
 	for i in 6:
 		var kind: String = data.skill_slots[i]
-		skill_buttons[i].text = str(i + 1) if kind == "" else ("Power\nStrike" if kind == "phys" else "Arcane\nBolt")
+		skill_buttons[i].text = str(i + 1) if kind == "" else data.SKILLS[kind].replace(" ", "\n")
 	for i in 2:
 		var item: String = data.potion_slots[i]
 		potion_buttons[i].text = "P%d" % (i + 1) if item == "" else "%s\n%d" % [item.left(2), data.count_of(item)]
@@ -435,3 +441,35 @@ func refresh() -> void:
 	var percent := minf(100.0 * data.exp / data.exp_needed(), 99.9)
 	bars[2][0].size.x = 138.0 * percent / 100
 	bars[2][1].text = "Lv %d  EXP %s%%" % [data.level, ("%.1f" % percent).replace(".", ",")]
+
+func talk_to(who: String) -> void:
+	if who == "Shop":
+		_shop()
+	elif who == "Quest":
+		_window("Quest Giver")
+		_text(win, data.quest_text(), 40, 60, 290, 50)
+		if data.quest < data.QUESTS.size():
+			var q: Array = data.QUESTS[data.quest]
+			_text(win, "Reward: %d gold, %d EXP" % [q[3], q[4]], 40, 115, 290, 20)
+			_btn(win, 125, 150, 120, 36, "Claim", GREEN).pressed.connect(func():
+				log_box.text = "Reward claimed" if data.claim() else "Not finished yet"
+				data.save()
+				refresh()
+				talk_to.call_deferred("Quest"))
+	elif who == "Smith":
+		_smith()
+
+func _smith() -> void:
+	_window("Blacksmith")
+	_text(win, "Gold %d  Gel %d  Fang %d" % [data.gold, data.count_of("Slime Gel"), data.count_of("Wolf Fang")], 90, 4, 230, 24)
+	var worn: Array = [data.weapon] + data.gear.values()
+	for i in worn.size():
+		var name: String = worn[i]
+		var lv: int = data.upgrades.get(name, 0)
+		var c: Array = data.upgrade_cost(name)
+		var price: String = "MAX" if lv >= data.MAX_UP else "%dg, %d %s" % [c[0], c[2], c[1].get_slice(" ", 1)]
+		_btn(win, 8 + (i % 2) * 180, 32 + (i / 2) * 37, 174, 34, "%s +%d\n%s" % [name, lv, price]).pressed.connect(func():
+			log_box.text = "Upgraded " + name if data.upgrade(name) else "Not enough materials"
+			data.save()
+			refresh()
+			_smith.call_deferred())
