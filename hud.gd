@@ -1,6 +1,6 @@
 extends CanvasLayer
 
-const VERSION := "0.0.8"
+const VERSION := "0.0.8.1"
 const DARK := Color("2b2420")
 const RED := Color("b83a36")
 const BLUE := Color("2f62b0")
@@ -210,7 +210,7 @@ func _equipment() -> void:
 				_popup_item(worn))
 	_btn(page, 48, 0, 88, 118, "")
 	var art := AtlasTexture.new()
-	art.atlas = load("res://sprites/hero_%s.png" % ("plain" if data.look() == "" else data.look()))
+	art.atlas = load("res://Sprites/hero_%s.png" % ("plain" if data.look() == "" else data.look()))
 	art.region = Rect2(0, 192, 48, 64)
 	var preview := TextureRect.new()
 	preview.texture = art

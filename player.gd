@@ -8,7 +8,7 @@ var data
 var tapped := false
 var row := 0 # 0 front, 1 back, 2 side
 var walk := 0.0
-const SHEETS := {"": preload("res://sprites/hero_plain.png"), "red": preload("res://sprites/hero_red.png"), "blue": preload("res://sprites/hero_blue.png")}
+const SHEETS := {"": preload("res://Sprites/hero_plain.png"), "red": preload("res://Sprites/hero_red.png"), "blue": preload("res://Sprites/hero_blue.png")}
 var target := Vector2.INF
 var facing := 1.0
 var slash := 0.0
